@@ -41,3 +41,8 @@ tests/run.sh --webkit   # the same tests in WebKit (the engine Paper uses)
 
 Bundled: [CodeMirror 5](https://codemirror.net/5/) with its vim keymap,
 [marked](https://marked.js.org/), [DOMPurify](https://github.com/cure53/DOMPurify).
+
+## License
+
+MIT — see [LICENSE](LICENSE). Bundled libraries keep their own licenses
+(CodeMirror and marked: MIT; DOMPurify: Apache-2.0 / MPL-2.0).
