@@ -1,0 +1,11 @@
+#!/bin/sh
+# paper [file ...] — open files in Paper.app (files need not exist yet).
+if [ $# -eq 0 ]; then exec open "paper://open"; fi
+# Absolute, URL-encoded paths -> paper://open?path=...&path=...
+url=$(osascript -l JavaScript -e '
+function run(argv) {
+  const cwd = argv.shift();
+  return "paper://open?" + argv.map(p =>
+    "path=" + encodeURIComponent(p.startsWith("/") ? p : cwd + "/" + p)).join("&");
+}' "$PWD" "$@") || exit 1
+exec open "$url"

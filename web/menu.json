@@ -1,0 +1,66 @@
+{
+  "_doc": "Menus for every host. 'command' is either handled natively (see docs/ARCHITECTURE.md: native commands) or forwarded to the page as paper.command(name). 'mods' defaults to [\"cmd\"]; 'cmd' is the platform's primary modifier (⌘ on macOS, Ctrl on Linux). '$app' is the macOS application menu; other hosts may fold it into File. '-' is a separator. An item with 'items' is a submenu. 'checked': { setting, value, default } shows a checkmark when that setting equals value.",
+  "menus": [
+    { "title": "$app", "items": [
+      { "title": "About Paper", "command": "about" },
+      "-",
+      { "title": "Install ‘paper’ Command in PATH…", "command": "installCLI" },
+      "-",
+      { "title": "Hide Paper", "command": "hide", "key": "h" },
+      { "title": "Hide Others", "command": "hideOthers", "key": "h", "mods": ["cmd", "alt"] },
+      "-",
+      { "title": "Quit Paper", "command": "quit", "key": "q" }
+    ]},
+    { "title": "File", "items": [
+      { "title": "New", "command": "new", "key": "n" },
+      { "title": "Go to File…", "command": "quickOpen", "key": "o" },
+      { "title": "Open…", "command": "open", "key": "o", "mods": ["cmd", "shift"] },
+      { "title": "Open Folder…", "command": "openFolder" },
+      "-",
+      { "title": "Close", "command": "close", "key": "w" },
+      { "title": "Save", "command": "save", "key": "s" },
+      { "title": "Save As…", "command": "saveAs", "key": "s", "mods": ["cmd", "shift"] }
+    ]},
+    { "title": "Edit", "items": [
+      { "title": "Cut", "command": "cut", "key": "x" },
+      { "title": "Copy", "command": "copy", "key": "c" },
+      { "title": "Paste", "command": "paste", "key": "v" },
+      { "title": "Select All", "command": "selectAll", "key": "a" },
+      "-",
+      { "title": "Find…", "command": "find", "key": "f" },
+      { "title": "Find Next", "command": "findNext", "key": "g" },
+      { "title": "Find Previous", "command": "findPrev", "key": "g", "mods": ["cmd", "shift"] }
+    ]},
+    { "title": "View", "items": [
+      { "title": "Command Palette…", "command": "palette", "key": "p" },
+      { "title": "Toggle Sidebar", "command": "sidebar", "key": "b" },
+      "-",
+      { "title": "Bigger", "command": "fontBigger", "key": "=" },
+      { "title": "Bigger", "command": "fontBigger", "key": "+", "hidden": true },
+      { "title": "Smaller", "command": "fontSmaller", "key": "-" },
+      { "title": "Actual Size", "command": "fontReset", "key": "0" },
+      "-",
+      { "title": "Markdown Preview: Side by Side", "command": "previewSplit", "key": "p", "mods": ["cmd", "shift"] },
+      { "title": "Markdown Preview: New Window", "command": "previewWindow", "key": "p", "mods": ["cmd", "alt"] },
+      "-",
+      { "title": "Text Width", "items": [
+        { "title": "Centered", "command": "textWidthCenter",
+          "checked": { "setting": "textWidth", "value": "center", "default": "center" } },
+        { "title": "Fill Window", "command": "textWidthFill",
+          "checked": { "setting": "textWidth", "value": "fill", "default": "center" } }
+      ]},
+      { "title": "Vim Mode", "command": "vim",
+        "checked": { "setting": "vim", "value": true, "default": true } },
+      { "title": "Syntax Highlighting", "command": "syntax", "key": "h", "mods": ["cmd", "shift"],
+        "checked": { "setting": "syntax", "value": true, "default": false } },
+      { "title": "Line Numbers", "command": "lineNumbers", "key": "l", "mods": ["cmd", "shift"],
+        "checked": { "setting": "lineNumbers", "value": true, "default": false } },
+      { "title": "Toggle Black / White", "command": "toggleTheme", "key": "d", "mods": ["cmd", "shift"] }
+    ]},
+    { "title": "Window", "items": [
+      { "title": "Minimize", "command": "minimize", "key": "m" },
+      { "title": "Zoom", "command": "zoom" },
+      { "title": "Enter Full Screen", "command": "fullscreen", "key": "f", "mods": ["cmd", "ctrl"] }
+    ]}
+  ]
+}

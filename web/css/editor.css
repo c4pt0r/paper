@@ -1,0 +1,184 @@
+/* Editor page layout. Colours come from theme.css. */
+:root {
+  --sbw: 0px;                                        /* sidebar width (html.sidebar) */
+  --edw: calc(100vw - var(--sbw));                   /* editor + preview area */
+  --vw: var(--edw);                                  /* width of the editor pane */
+  --pad: max(28px, calc((var(--vw) - 72ch) / 2));   /* centres a 72ch column */
+  --gw: 0px;                                         /* gutter width, set by js/view.js */
+  --mono: ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+  --font-family: var(--mono);                        /* 'fontFamily' setting, js/view.js */
+}
+body { overflow: hidden; }
+
+.CodeMirror {
+  height: 100vh;
+  width: var(--vw);
+  margin-left: var(--sbw);
+  background: var(--paper);
+  color: var(--ink);
+  font: var(--fs, 15px)/1.8 var(--font-family);
+  -webkit-font-smoothing: antialiased;
+}
+.CodeMirror-lines { padding: 64px 0 45vh; }
+.CodeMirror pre.CodeMirror-line,
+.CodeMirror pre.CodeMirror-line-like { padding: 0 var(--pad); }
+.CodeMirror-cursor { border-left: 2px solid var(--ink); }
+.cm-fat-cursor .CodeMirror-cursor,
+.cm-fat-cursor-mark { background: var(--cursor) !important; border: 0 !important; }
+.cm-animate-fat-cursor { background: var(--cursor) !important; animation: none; }
+.CodeMirror-selected,
+.CodeMirror-focused .CodeMirror-selected,
+.CodeMirror-line::selection, .CodeMirror-line > span::selection, .CodeMirror-line > span > span::selection {
+  background: var(--sel) !important;
+}
+.CodeMirror-matchingbracket { color: inherit !important; text-decoration: underline; }
+.cm-searching { background: var(--sel); }
+
+/* ex command line / messages: one faint line at the bottom, no chrome */
+.CodeMirror-dialog {
+  position: fixed; left: var(--sbw); right: 0;
+  background: var(--paper) !important;
+  color: var(--faint);
+  border: 0 !important;
+  padding: 8px var(--pad);
+  font: 13px/1.6 ui-monospace, "SF Mono", Menlo, monospace;
+}
+.CodeMirror-dialog-bottom { bottom: 0; }
+.CodeMirror-dialog-top { top: 0; }
+.CodeMirror-dialog input { color: var(--ink); font: inherit; width: 70%; }
+.CodeMirror-dialog span { color: var(--faint); }
+
+/* line numbers sit just left of the centred text column */
+.CodeMirror-gutters { background: transparent; border: 0; }
+.ln pre.CodeMirror-line, .ln pre.CodeMirror-line-like {
+  padding-left: max(2ch, calc(var(--pad) - var(--gw)));
+}
+.ln .CodeMirror-gutter-wrapper {
+  left: max(calc(-1 * var(--gw)), calc(var(--pad) - 2ch - 2 * var(--gw))) !important;
+}
+.CodeMirror-linenumber { color: var(--faint); padding: 0 0 0 4px; min-width: 2ch; }
+
+/* syntax colours */
+.cm-s-default .cm-keyword { color: var(--k); }
+.cm-s-default .cm-string, .cm-s-default .cm-string-2 { color: var(--s); }
+.cm-s-default .cm-comment { color: var(--c); font-style: italic; }
+.cm-s-default .cm-number, .cm-s-default .cm-atom { color: var(--n); }
+.cm-s-default .cm-def, .cm-s-default .cm-variable-2, .cm-s-default .cm-link { color: var(--d); }
+.cm-s-default .cm-type, .cm-s-default .cm-variable-3,
+.cm-s-default .cm-attribute, .cm-s-default .cm-builtin { color: var(--t); }
+.cm-s-default .cm-meta, .cm-s-default .cm-tag, .cm-s-default .cm-qualifier { color: var(--m); }
+.cm-s-default .cm-variable, .cm-s-default .cm-property,
+.cm-s-default .cm-operator, .cm-s-default .cm-punctuation { color: var(--ink); }
+.cm-s-default .cm-header { color: var(--ink); font-weight: 700; }
+.cm-s-default .cm-quote, .cm-s-default .cm-hr, .cm-s-default .cm-bracket { color: var(--c); }
+.cm-s-default .cm-error { color: var(--m); }
+
+/* text width 'fill': use the whole pane, small margins */
+html.fill { --pad: 28px; }
+
+/* split view: editor left, markdown preview right */
+#preview { display: none; }
+html.split { --vw: calc(var(--edw) / 2); }
+html.split .CodeMirror-dialog { right: var(--vw); }
+html.split #mode, html.split #count { right: calc(var(--vw) + 18px); }
+html.split #preview {
+  display: block; position: fixed; top: 0; right: 0;
+  width: var(--vw); height: 100vh; overflow-y: auto;
+  border-left: 1px solid var(--sel);
+  box-sizing: border-box;
+}
+
+/* status: vim mode and search match count, bottom right */
+#mode, #count, #status {
+  position: fixed; right: 18px;
+  font: 11px ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--faint);
+  pointer-events: none;
+  user-select: none;
+}
+#mode { bottom: 10px; letter-spacing: 0.08em; }
+#count { bottom: 26px; }
+#status { bottom: 42px; color: var(--ink); opacity: 0.55; }
+html.split #status { right: calc(var(--vw) + 18px); }
+.plugin-busy { animation: ext-pulse 1.4s ease-in-out infinite; border-radius: 2px; }
+@keyframes ext-pulse {
+  0%, 100% { background: var(--soft); }
+  50% { background: var(--sel); }
+}
+/* spinner shown in the text where the result will be inserted */
+.ext-spinner {
+  margin-left: 1.5ch;
+  padding: 0 0.6ch;
+  border-radius: 3px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 0.85em;
+  white-space: nowrap;
+  user-select: none;
+}
+html.ext-busy, html.ext-busy .CodeMirror-lines, html.ext-busy .CodeMirror-scroll { cursor: progress; }
+
+/* ⌘P command palette */
+#palette {
+  position: fixed; inset: 0; z-index: 30;
+  display: flex; justify-content: center; align-items: flex-start;
+  padding-top: 14vh;
+}
+#palette[hidden] { display: none; }
+#palette .box {
+  width: min(600px, calc(100vw - 32px));
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--sel);
+  border-radius: 8px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.14);
+  overflow: hidden;
+  font: 13px/1.5 ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+}
+#palette input {
+  display: block; box-sizing: border-box; width: 100%;
+  padding: 13px 18px;
+  border: 0; border-bottom: 1px solid var(--sel); outline: none;
+  background: transparent; color: var(--ink); font: inherit;
+}
+#palette input::placeholder { color: var(--faint); }
+#palette .list { max-height: 52vh; overflow-y: auto; padding: 4px 0; }
+#palette .row {
+  display: flex; align-items: baseline; gap: 10px;
+  padding: 6px 18px 6px 8px; cursor: default;
+}
+#palette .row.sel { background: var(--soft); }
+#palette .mark { width: 1em; text-align: center; font-size: 0.7em; color: var(--ink); }
+#palette .group { color: var(--faint); min-width: 5.5em; }
+#palette .label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#palette .state { color: var(--faint); }
+#palette .keys { color: var(--faint); min-width: 3.5em; text-align: right; }
+#palette .empty { padding: 10px 18px; color: var(--faint); }
+
+/* sidebar: files of the folder opened in this window (⌘B) */
+#sidebar { display: none; }
+html.sidebar { --sbw: 230px; }
+html.sidebar #sidebar {
+  display: block; position: fixed; left: 0; top: 0; bottom: 0;
+  width: var(--sbw); box-sizing: border-box;
+  padding: 38px 0 24px;
+  overflow: auto;
+  border-right: 1px solid var(--sel);
+  background: var(--paper);
+  font: 12.5px/1.75 -apple-system, "PingFang SC", "Helvetica Neue", sans-serif;
+  color: var(--ink);
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+#sidebar .sb-head {
+  padding: 0 14px 6px; color: var(--faint);
+  font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#sidebar .sb-row {
+  padding-right: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  cursor: default; opacity: 0.8;
+}
+#sidebar .sb-row:hover { background: var(--soft); opacity: 1; }
+#sidebar .sb-row.current { opacity: 1; font-weight: 600; background: var(--soft); }
+#sidebar .sb-twisty { display: inline-block; width: 1.1em; color: var(--faint); font-size: 0.8em; }

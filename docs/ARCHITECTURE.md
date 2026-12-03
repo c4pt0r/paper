@@ -1,0 +1,129 @@
+# Paper architecture
+
+Paper is a web editor (CodeMirror 5 + vim keys) inside a thin native shell.
+Almost all behaviour lives in `web/` and is host-agnostic; the shell only does
+what a page cannot: windows, menus, file IO, persistence, and a few OS hooks.
+Porting to another platform means rewriting the shell, not the editor.
+
+```
+web/                         portable — identical on every host
+  index.html                 editor page
+  preview.html               standalone markdown preview page
+  menu.json                  menus + shortcuts for every host
+  css/theme.css              black/white palettes (data-theme on <html>)
+  css/editor.css, preview.css
+  js/bridge.js               ONLY place that knows how to reach the host
+  js/theme.js                'theme' setting -> data-theme
+  js/core.js                 Paper runtime: events, settings, commands, dirty state
+  js/files.js                load/save, :w :q :e ...
+  js/view.js                 font size, line numbers, syntax, theme
+  js/search.js               ⌘F / n / N + match counter
+  js/preview-pane.js         markdown preview (split / window)
+  js/palette.js              ⌘P command palette (also ⌘O quick open lists)
+  js/sidebar.js              folder sidebar (⌘B) + quick open (⌘O)
+  js/extensions.js           plugins and AI templates in the palette (docs/PLUGINS.md)
+  js/markdown.js             marked + DOMPurify renderer (shared)
+  js/main.js                 window.paper — host-facing API, startup
+  js/preview-page.js         window.preview — API of preview.html
+Sources/                     macOS shell (Swift, AppKit, WebKit)
+  Core.swift                 Foundation-only: Files, Settings (~/.paper/settings.json), OpenRequest, MenuSpec, Plugins, AIConfig, Workspace
+  Platform.swift             macOS-only hooks: IME, appearance, links, shortcut labels
+  Web.swift                  web view + window plumbing, NavGuard, PageMessage
+  EditorWindow.swift         one editor window; handles page messages
+  PreviewWindow.swift        preview window
+  AppDelegate.swift          lifecycle, menus from menu.json, settings fan-out
+bin/paper                    CLI: paper://open?path=... (works for new files)
+plugins/                     bundled plugins (installed to ~/.paper/plugins)
+config/ai.json               default AI config: provider, templates (bundled)
+tests/run.sh                 page tests in headless Chrome
+```
+
+## Rules
+
+- **Features go in `web/`.** A new feature is a JS module that calls
+  `Paper.define(name, { title, group, run | choices, state })`. That makes it
+  available from the ⌘P palette, from menus (add it to `menu.json`) and from
+  ex commands, with no native code.
+- **Settings are page-owned.** Keys and defaults live in `Paper.defaults`
+  (`core.js`). The host stores them as an opaque key/value map in
+  `~/.paper/settings.json` (hand-editable; saving it from Paper re-applies it
+  everywhere) and forwards changes to the other windows. Only `theme` also has a native effect
+  (window chrome).
+- **The page never navigates.** Rendered markdown is sanitized (DOMPurify)
+  and the host blocks every navigation except loading its own pages, because
+  the page has a native message channel.
+
+## Protocol
+
+Page → host: `Host.post({ type, ... })` (WebKit: `window.webkit.messageHandlers.paper`).
+
+| type | fields | host does |
+|---|---|---|
+| `ready` | | call `paper.init({ settings, shortcuts, extensions, fonts })`, then `paper.load` if a file is pending |
+| `dirty` | `dirty` | mark window edited |
+| `mode` | `mode` (vim) | IME hook (switch to ASCII outside insert mode) |
+| `save` | `text, path, quit, saveAs` | resolve path (or ask), write, then `paper.saved(path)` or `paper.error(msg)`; close if `quit` |
+| `quit` | | close window without asking |
+| `open` | `path` ('' = reload) | read file, `paper.load(text, path)` |
+| `new` | | new editor window |
+| `command` | `name` | shell command: `new open close minimize zoom fullscreen quit openPluginsFolder editAIConfig editSettings installCLI openFolder` |
+| `listDir` | `id, path, file` | `paper.reply(id, true, { path, entries: [{ name, dir }] })`; `path` "" = the window's folder, else the git root / folder of `file` |
+| `listFiles` | `id, root` | every file under `root` (relative, skips dotfiles / node_modules / build …, max 20000), off the main thread: `paper.reply(id, true, { root, files, truncated })` |
+| `runPlugin` | `id, plugin, option, prompt, input, file` | run the plugin (stdin = input, `PAPER_AI_CONFIG` = AI config path), then `paper.pluginResult(id, ok, output)` |
+| `reloadPlugins` | | reload plugins + AI config, `paper.setExtensions({plugins, templates, provider})` in every window — never keys (also after saving ai.json or a plugin file) |
+| `setting` | `key, value` | persist; forward to other windows (`paper.setting`) and previews |
+| `previewWindow` | `open` | open/close the preview window |
+| `preview` | `text, dir` | forward to preview window: `preview.update` |
+| `previewScroll` | `ratio` | `preview.scroll` |
+| `openLink` | `url` | open http(s)/mailto externally |
+| `openPath` | `path` | open a local file in Paper |
+
+Host → editor page (`window.paper`): `init({settings, shortcuts})`,
+`load(text, path)`, `setPath(path)`, `saved(path)`, `error(msg)`,
+`setting(key, value)`, `command(name)`, `setExtensions(ext)`,
+`pluginResult(id, ok, output)`, `reply(id, ok, data)` (answer to a `listDir` / `listFiles` request), `setFolder(path)` (a folder was opened in this window: show the sidebar), `windowFocused()`, `previewReady()`, `previewClosed()`, `focus()`.
+
+Host → preview page (`window.preview`): `init({settings})`,
+`update(text, dir)`, `scroll(ratio)`, `setting(key, value)`; it posts
+`ready`, `openLink`, `openPath`.
+
+## menu.json
+
+Each item: `title`, `command`, optional `key`, `mods` (default `["cmd"]`;
+`cmd` = ⌘ on macOS, Ctrl on Linux), `hidden`. `"-"` is a separator, `$app`
+the macOS application menu. The shell handles these commands natively:
+`about hide hideOthers quit close cut copy paste selectAll minimize zoom
+fullscreen new open`; everything else is sent to the page as
+`paper.command(name)`. The shell also sends shortcut labels per command to
+the page (`init.shortcuts`) so the palette can show them.
+
+## Porting checklist (e.g. Linux / GTK4 + WebKitGTK)
+
+WebKitGTK exposes the same `window.webkit.messageHandlers` API, so `web/`
+runs unchanged. The new shell needs:
+
+1. A window per editor with a web view loading `web/index.html` (file access
+   to `/` for preview images), message handler named `paper`, and a
+   navigation policy that only allows our own pages.
+2. Message handling per the table above (port `EditorWindow.swift`).
+3. Menus built from `menu.json`; map `cmd` to Ctrl; forward unknown commands
+   with `paper.command(name)`; pass shortcut labels in `init`.
+4. Settings store (the same `settings.json` format, e.g. `~/.config/paper/settings.json`)
+   and fan-out of `setting` messages to other windows.
+5. Font list for the picker (`fonts: [{ name, mono }]` in `init`; fontconfig
+   `fc-list` on Linux).
+6. Plugins: port `Plugins` from `Core.swift` (scan `~/.paper/plugins`, run
+   through the login shell with stdin/stdout, timeout) — see docs/PLUGINS.md.
+7. Platform hooks: IME (`fcitx5-remote -c` / ibus) on `mode`; `xdg-open` for
+   `openLink`; GTK `prefer-dark` for `theme`.
+8. CLI: pass file paths to a running instance (D-Bus / socket) instead of
+   the `paper://` scheme. Press-and-hold and the drag strip are macOS-only.
+
+For Tauri, add a branch in `js/bridge.js` (already stubbed) and implement
+the same message table in Rust.
+
+## Testing the page without a host
+
+`Host.post` is a no-op without a host, so the page runs in any browser.
+Drive it through `window.paper` / `Paper.command(...)` and stub `Host.post`
+to capture messages.

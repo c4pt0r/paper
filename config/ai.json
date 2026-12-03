@@ -1,0 +1,61 @@
+{
+  "_doc": "Paper AI config (⌘P → Edit AI Config). Saving this file applies it immediately. provider: auto | openai | anthropic | claude-cli — 'auto' tries each configured provider in order (openai, anthropic, claude-cli) until one succeeds. Keys here are only read by the ai plugin, never by the editor page. templates: id, title, prompt (the instruction; {{file}} = file name), optional output (insertAfter | replace | notify) and input (selection | document).",
+  "provider": "auto",
+  "providers": {
+    "openai": {
+      "apiKey": "",
+      "model": "gpt-4.1-mini",
+      "baseUrl": "https://api.openai.com/v1"
+    },
+    "anthropic": {
+      "apiKey": "",
+      "model": "claude-opus-5-5"
+    },
+    "claude-cli": {
+      "_doc": "uses the `claude` command and its own login; no key needed"
+    }
+  },
+  "templates": [
+    {
+      "id": "translate",
+      "title": "Translate (中文 ↔ English)",
+      "prompt": "If the text is mainly Chinese, translate it into English; otherwise translate it into Simplified Chinese."
+    },
+    {
+      "id": "translate-zh",
+      "title": "Translate → 中文",
+      "prompt": "Translate the text into Simplified Chinese."
+    },
+    {
+      "id": "translate-en",
+      "title": "Translate → English",
+      "prompt": "Translate the text into English."
+    },
+    {
+      "id": "summarize",
+      "title": "Summarize",
+      "prompt": "Summarize the text in a few sentences, in the same language as the text."
+    },
+    {
+      "id": "explain",
+      "title": "Explain",
+      "prompt": "Explain the text clearly and concisely, in the same language as the text."
+    },
+    {
+      "id": "fix",
+      "title": "Fix Grammar & Spelling",
+      "output": "replace",
+      "prompt": "Fix grammar, spelling and punctuation. Change nothing else; keep the wording, tone and formatting."
+    },
+    {
+      "id": "improve",
+      "title": "Improve Writing",
+      "prompt": "Rewrite the text to be clearer and more concise, keeping its meaning, tone and language."
+    },
+    {
+      "id": "continue",
+      "title": "Continue Writing",
+      "prompt": "Continue the text with one or two paragraphs in the same style and language. Output only the continuation."
+    }
+  ]
+}

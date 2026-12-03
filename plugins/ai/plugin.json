@@ -1,0 +1,10 @@
+{
+  "title": "AI",
+  "description": "LLM engine for AI templates and Ask AI: applies the instruction in $PAPER_PROMPT to the text on stdin",
+  "role": "ai",
+  "hidden": true,
+  "run": "ai.sh",
+  "input": "selection",
+  "output": "insertAfter",
+  "timeout": 180
+}

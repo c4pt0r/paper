@@ -1,0 +1,51 @@
+// The editor page's host-facing API and startup. Every function the native
+// host may call is listed here; see docs/ARCHITECTURE.md for the protocol.
+(() => {
+  const { cm } = Paper;
+  // focus the editor — or the palette's input while it is open
+  const focus = () => {
+    const pal = document.getElementById('palette');
+    if (pal && !pal.hidden) pal.querySelector('input').focus();
+    else cm.focus();
+  };
+
+  window.paper = {
+    /**
+     * After 'ready'. settings: stored { key: value }. shortcuts: display
+     * strings by command name, from the host's menu (e.g. { save: '⌘S' }).
+     */
+    init({ settings = {}, shortcuts = {}, extensions = {}, fonts = [] } = {}) {
+      Paper.shortcuts = shortcuts;
+      Paper.fonts = fonts;   // [{ name, mono }] for the font picker
+      Paper.setExtensions(extensions);
+      for (const [k, v] of Object.entries(settings)) Paper.set(k, v, { persist: false });
+    },
+    load: (text, path) => Paper.load(text, path),
+    setPath: (path) => Paper.setPath(path),
+    saved: (path) => Paper.saved(path),
+    error: (msg) => Paper.notify(msg),
+    /** A setting changed in another window. */
+    setting: (key, value) => Paper.set(key, value, { persist: false }),
+    /** Menu item / shortcut, by command name (see web/menu.json). */
+    command: (name) => Paper.command(name),
+    /** Plugins / AI templates changed: { plugins, templates, provider, errors }. */
+    setExtensions: (ext) => Paper.setExtensions(ext),
+    /** Result of a runPlugin request. */
+    pluginResult: (id, ok, output) => Paper.pluginResult(id, ok, output),
+    previewReady: () => Paper.previewReady(),
+    previewClosed: () => Paper.previewClosed(),
+    focus,
+    /** Reply to a Paper.request(). */
+    reply: (id, ok, data) => Paper.reply(id, ok, data),
+    /** A folder was opened in this window: show it in the sidebar. */
+    setFolder: (path) => Paper.setFolder(path),
+    windowFocused: () => Paper.emit('windowFocused'),
+  };
+
+  // apply defaults so the page is consistent before the host's init()
+  for (const [k, v] of Object.entries(Paper.defaults)) Paper.emit('setting', k, v);
+
+  window.addEventListener('focus', focus);
+  Host.post({ type: 'ready' });
+  Host.post({ type: 'mode', mode: 'normal' });
+})();

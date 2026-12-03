@@ -1,0 +1,7 @@
+{
+  "title": "Sort Lines",
+  "description": "Sort the selected lines",
+  "run": "/usr/bin/sort",
+  "input": "selection",
+  "output": "replace"
+}

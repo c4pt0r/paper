@@ -1,0 +1,254 @@
+import Cocoa
+import WebKit
+
+/// One editor window: a web view running web/index.html, plus the file it
+/// edits. Handles page -> host messages (docs/ARCHITECTURE.md).
+@MainActor
+final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
+    private(set) var window: NSWindow!
+    private(set) var web: WKWebView!
+    private(set) var url: URL?
+    private(set) var preview: PreviewWindow?
+    /// Folder opened explicitly in this window (shows the sidebar), if any.
+    private(set) var folder: URL?
+    private(set) var isDirty = false { didSet { window.isDocumentEdited = isDirty } }
+    private var ready = false
+    private var pendingText: String?
+    var onClose: ((EditorWindow) -> Void)?
+
+    var isPristine: Bool { url == nil && !isDirty }
+    private var app: AppDelegate? { NSApp.delegate as? AppDelegate }
+
+    override init() {
+        super.init()
+        web = makeWebView(handler: self)
+        window = makePaperWindow(frame: NSRect(x: 0, y: 0, width: 820, height: 900), web: web)
+        window.title = "Untitled"
+        window.delegate = self
+        loadPage(web, "index.html")
+    }
+
+    func show() {
+        if let key = NSApp.keyWindow {
+            window.setFrame(key.frame, display: false)
+            window.setFrameTopLeftPoint(NSPoint(x: key.frame.minX + 24, y: key.frame.maxY - 24))
+        } else {
+            window.center()
+        }
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(web)
+    }
+
+    /// Menu / shortcut command handled by the page.
+    func command(_ name: String) { web.call("paper.command", name) }
+
+    /// A setting changed in another window.
+    func setting(_ key: String, _ value: Any) {
+        web.call("paper.setting", key, value)
+        preview?.setting(key, value)
+    }
+
+    // MARK: files
+
+    func open(_ fileURL: URL) {
+        debugLog("EditorWindow.open \(fileURL.path)")
+        let text: String
+        do { text = try Files.read(fileURL) } catch {
+            return web.call("paper.error", "E484: Can't open file \(fileURL.path)")
+        }
+        setURL(fileURL)
+        Platform.noteRecent(fileURL)
+        if ready { web.call("paper.load", text, fileURL.path) } else { pendingText = text }
+    }
+
+    /// Show `dir` in this window's sidebar.
+    func setFolder(_ dir: URL) {
+        folder = dir.standardizedFileURL
+        if url == nil { window.title = folder!.lastPathComponent }
+        if ready { web.call("paper.setFolder", folder!.path) }
+    }
+
+    private func setURL(_ u: URL?) {
+        url = u
+        window.title = u?.lastPathComponent ?? folder?.lastPathComponent ?? "Untitled"
+        window.representedURL = u
+        preview?.window.title = "Preview — \(window.title)"
+    }
+
+    private func save(_ text: String, to target: URL?, thenClose: Bool) {
+        guard let target else {
+            let panel = NSSavePanel()
+            panel.nameFieldStringValue = url?.lastPathComponent ?? "Untitled.txt"
+            panel.beginSheetModal(for: window) { [weak self] resp in
+                guard resp == .OK, let u = panel.url else { return }
+                self?.save(text, to: u, thenClose: thenClose)
+            }
+            return
+        }
+        do { try Files.write(text, to: target) } catch {
+            return web.call("paper.error", "E212: Can't open file for writing: \(error.localizedDescription)")
+        }
+        setURL(target)
+        Platform.noteRecent(target)
+        web.call("paper.saved", target.path)
+        if AIConfig.affectsExtensions(target) { app?.reloadExtensions() }
+        if target.standardizedFileURL == Settings.url.standardizedFileURL { app?.reloadSettings() }
+        if thenClose { isDirty = false; window.close() }
+    }
+
+    // MARK: page -> host
+
+    func userContentController(_ c: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let m = PageMessage(message) else { return }
+        if ProcessInfo.processInfo.environment["PAPER_DEBUG"] != nil {
+            let brief = m.body.filter { $0.key != "text" && $0.key != "input" }
+            FileHandle.standardError.write(Data("page→host \(brief)\n".utf8))
+        }
+        switch m.type {
+        case "ready":
+            ready = true
+            web.call("paper.init", ["settings": Settings.all, "shortcuts": app?.shortcuts ?? [:],
+                                    "extensions": app?.extensions.pageInfo ?? [:], "fonts": app?.fonts ?? []])
+            if let f = folder { web.call("paper.setFolder", f.path) }
+            if let t = pendingText, let u = url { pendingText = nil; web.call("paper.load", t, u.path) }
+        case "mode":
+            if window.isKeyWindow { Platform.vimModeChanged(m.string("mode")) }
+        case "dirty":
+            isDirty = m.bool("dirty")
+        case "save":
+            let path = m.string("path")
+            let target = m.bool("saveAs") ? nil : path.isEmpty ? url : Files.resolve(path, relativeTo: url)
+            save(m.string("text"), to: target, thenClose: m.bool("quit"))
+        case "quit":
+            isDirty = false
+            window.close()
+        case "open":
+            let path = m.string("path")
+            if !path.isEmpty { open(Files.resolve(path, relativeTo: url)) }
+            else if let u = url { open(u) }
+            else { web.call("paper.error", "E32: No file name") }
+        case "new":
+            app?.newDocument()
+        case "listDir":
+            // path "" = the workspace root for `file` (or this window's file)
+            let id = m.body["id"] as? Int ?? 0
+            let path = m.string("path"), file = m.string("file")
+            let dir = !path.isEmpty ? URL(fileURLWithPath: path).standardizedFileURL
+                : folder ?? Workspace.root(for: file.isEmpty ? url : URL(fileURLWithPath: file))
+            web.call("paper.reply", id, true, ["path": dir.path, "entries": Workspace.list(dir)])
+        case "listFiles":
+            let id = m.body["id"] as? Int ?? 0
+            let root = URL(fileURLWithPath: m.string("root"))
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let r = Workspace.allFiles(under: root)
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        self?.web.call("paper.reply", id, true,
+                                       ["root": root.path, "files": r.files, "truncated": r.truncated])
+                    }
+                }
+            }
+        case "runPlugin":
+            runPlugin(m)
+        case "reloadPlugins":
+            app?.reloadExtensions()
+        case "command":
+            app?.runHostCommand(m.string("name"), for: window)
+        case "setting":
+            app?.settingChanged(m.string("key"), m.body["value"] ?? NSNull(), from: self)
+        case "previewWindow":
+            m.bool("open") ? openPreview() : closePreview()
+        case "preview":
+            preview?.update(text: m.string("text"), dir: m.string("dir"))
+        case "previewScroll":
+            preview?.scroll(to: m.double("ratio"))
+        case "openLink":
+            Platform.openExternal(m.string("url"))
+        case "openPath":
+            app?.openFile(URL(fileURLWithPath: m.string("path")), folder: folder)
+        default:
+            break
+        }
+    }
+
+    // MARK: plugins
+
+    /// Plugins / templates changed (reload): tell the page.
+    func extensionsChanged(_ ext: Extensions) {
+        web.call("paper.setExtensions", ext.pageInfo)
+    }
+
+    private func runPlugin(_ m: PageMessage) {
+        let id = m.body["id"] as? Int ?? 0
+        guard let plugin = app?.plugins.first(where: { $0.id == m.string("plugin") }) else {
+            return web.call("paper.pluginResult", id, false, "plugin not found: \(m.string("plugin"))")
+        }
+        let aiConfig = AIConfig.effectiveURL(defaults: AppDelegate.configDefaults).path
+        Plugins.run(plugin, option: m.body["option"] as? Int, prompt: m.string("prompt"), input: m.string("input"),
+                    file: m.string("file"), extraEnv: ["PAPER_AI_CONFIG": aiConfig]) { [weak self] result in
+            MainActor.assumeIsolated {
+                switch result {
+                case .ok(let out): self?.web.call("paper.pluginResult", id, true, out)
+                case .failed(let err): self?.web.call("paper.pluginResult", id, false, err)
+                }
+            }
+        }
+    }
+
+    // MARK: preview window
+
+    private func openPreview() {
+        if let p = preview { p.window.orderFront(nil); return }
+        let p = PreviewWindow(beside: window)
+        p.window.title = "Preview — \(window.title)"
+        p.onReady = { [weak self] in self?.web.call("paper.previewReady") }
+        p.onUserClose = { [weak self] in
+            self?.preview = nil
+            self?.web.call("paper.previewClosed")
+        }
+        preview = p
+        window.makeKeyAndOrderFront(nil)  // keep typing in the editor
+    }
+
+    private func closePreview() {
+        guard let p = preview else { return }
+        preview = nil
+        p.onUserClose = nil
+        p.window.close()
+    }
+
+    // MARK: window
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard isDirty else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Save changes to \(window.title)?"
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Don't Save")
+        alert.beginSheetModal(for: window) { [weak self] resp in
+            guard let self else { return }
+            switch resp {
+            case .alertFirstButtonReturn: self.command("saveAndClose")
+            case .alertThirdButtonReturn: self.isDirty = false; self.window.close()
+            default: break
+            }
+        }
+        return false
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        closePreview()
+        detachBridge(web)
+        onClose?(self)
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        web.call("paper.focus")
+        web.call("paper.windowFocused")
+        // re-apply the IME rule for the current vim mode
+        web.evaluateJavaScript("window.Paper && Paper.inputMode()") { r, _ in
+            if let mode = r as? String { Platform.vimModeChanged(mode) }
+        }
+    }
+}

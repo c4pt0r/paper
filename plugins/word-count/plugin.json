@@ -1,0 +1,7 @@
+{
+  "title": "Word Count",
+  "description": "Count words and characters in the document",
+  "run": "count.sh",
+  "input": "document",
+  "output": "notify"
+}

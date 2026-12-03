@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Paper app icon ("Cursor"): a blank white sheet and one vim block cursor.
+       macOS icon grid: 824×824 rounded square at (100,100), soft shadow below. -->
+  <rect x="100" y="110" width="824" height="824" rx="185" fill="#000" opacity=".16"/>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#ffffff"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#000" stroke-opacity=".08" stroke-width="3"/>
+  <rect x="318" y="520" width="118" height="212" rx="6" fill="#0b0b0b"/>
+</svg>

@@ -1,0 +1,445 @@
+
+(async () => {
+  const out = (window.__out = []);
+  const ok = (cond, name) => out.push((cond ? 'PASS ' : 'FAIL ') + name);
+  const posts = [];
+  // fake host filesystem for listDir / listFiles requests
+  const fakeFS = {
+    '/r': [{ name: 'src', dir: true }, { name: 'README.md', dir: false }],
+    '/r/src': [{ name: 'lib.rs', dir: false }, { name: 'main.rs', dir: false }],
+  };
+  Host.post = (m) => {
+    posts.push(m);
+    if (m.type === 'listDir') setTimeout(() => paper.reply(m.id, true, { path: m.path || '/r', entries: fakeFS[m.path || '/r'] || [] }));
+    if (m.type === 'listFiles') setTimeout(() => paper.reply(m.id, true, { root: m.root, files: ['README.md', 'src/lib.rs', 'src/main.rs'], truncated: false }));
+  };
+  const pal = document.getElementById('palette');
+  const input = pal.querySelector('input');
+  const key = (k, o = {}) => input.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...o }));
+  const type = (t) => { input.value = t; input.dispatchEvent(new Event('input')); };
+  const rows = () => [...pal.querySelectorAll('.row')];
+  const label = (r) => r.querySelector('.label').textContent;
+
+  paper.init({ settings: { fontSize: 15 }, shortcuts: { save: '⌘S', lineNumbers: '⇧⌘L', toggleTheme: '⇧⌘D' } });
+
+  // open + list
+  Paper.command('palette');
+  ok(!pal.hidden, 'palette opens');
+  ok(rows().length >= 15, 'lists commands (' + rows().length + ')');
+  ok(rows().some((r) => label(r).startsWith('Markdown Preview')), 'preview offered for any file (untitled here)');
+  const lnRow = rows().find((r) => label(r) === 'Line Numbers');
+  ok(lnRow && lnRow.querySelector('.state').textContent === 'off', 'line numbers state off');
+  ok(lnRow && lnRow.querySelector('.keys').textContent === '⇧⌘L', 'shortcut label shown');
+
+  // fuzzy filter + toggle
+  type('lnum');
+  ok(label(rows()[0]) === 'Line Numbers', 'fuzzy "lnum" -> Line Numbers (got ' + label(rows()[0]) + ')');
+  key('Enter');
+  ok(pal.hidden && Paper.settings.lineNumbers === true, 'Enter toggles line numbers on, closes');
+  ok(posts.some((m) => m.type === 'setting' && m.key === 'lineNumbers' && m.value === true), 'setting posted to host');
+
+  // choices level: theme
+  Paper.command('palette'); type('theme'); key('Enter');
+  ok(!pal.hidden && rows().length === 3, 'Theme opens 3 choices');
+  ok(rows()[0].querySelector('.mark').textContent === '●', 'current choice marked');
+  key('ArrowDown');
+  ok(label(pal.querySelector('.row.sel')) === 'Black on White', 'ArrowDown moves inside a choices level');
+  key('ArrowDown'); key('ArrowUp');
+  ok(label(pal.querySelector('.row.sel')) === 'Black on White', 'ArrowUp moves back');
+  type('white on'); key('Enter');
+  ok(Paper.settings.theme === 'dark' && document.documentElement.dataset.theme === 'dark', 'theme -> dark applied');
+
+  // menu "theme" command (choices-only) opens level directly; Esc goes back, Esc closes
+  Paper.command('theme');
+  ok(!pal.hidden && rows().length === 3, 'choices-only command opens its list');
+  key('Escape'); ok(!pal.hidden && rows().length >= 15, 'Esc in level -> back to top');
+  key('Escape'); ok(pal.hidden, 'Esc at top closes');
+
+  // font size
+  Paper.command('palette'); type('font size'); key('Enter'); type('20'); key('Enter');
+  ok(Paper.settings.fontSize === 20 && document.documentElement.style.getPropertyValue('--fs') === '20px', 'font size 20 applied');
+
+  // navigation with ctrl-n / arrows
+  Paper.command('palette'); const first = label(pal.querySelector('.row.sel')); key('n', { ctrlKey: true });
+  ok(label(pal.querySelector('.row.sel')) !== first, 'Ctrl-N moves selection'); key('Escape');
+
+  // markdown: preview appears and works
+  paper.load('# Hi\n\ntext', '/tmp/x/a.md');
+  Paper.command('palette'); type('markdown');
+  ok(rows().length && label(rows()[0]).startsWith('Markdown Preview'), 'preview listed for .md');
+  key('Enter'); type('side'); key('Enter');
+  ok(document.documentElement.classList.contains('split') && document.querySelector('#md h1').textContent === 'Hi', 'side-by-side preview renders');
+  Paper.command('previewSplit');
+  ok(!document.documentElement.classList.contains('split'), 'previewSplit toggles off');
+  paper.load('# Plain\n\n*text*', '/tmp/x/notes.txt');
+  Paper.command('previewSplit');
+  ok(document.documentElement.classList.contains('split') && document.querySelector('#md h1') && document.querySelector('#md h1').textContent === 'Plain',
+     'a .txt file renders as markdown');
+  paper.load('## Other', '/tmp/x/data.log');
+  await new Promise((r) => setTimeout(r, 200));
+  ok(document.documentElement.classList.contains('split') && document.querySelector('#md h2') && document.querySelector('#md h2').textContent === 'Other',
+     'switching to another non-.md file keeps the preview and re-renders');
+  Paper.command('previewSplit');
+  paper.load('# Hi\n\ntext', '/tmp/x/a.md');   // the document the next tests expect
+
+  // host commands + save flow
+  posts.length = 0;
+  Paper.command('palette'); type('new window'); key('Enter');
+  ok(posts.some((m) => m.type === 'command' && m.name === 'new'), 'New Window -> host command');
+  Paper.cm.replaceRange('more', { line: 2, ch: 4 });
+  ok(Paper.isDirty(), 'edit makes dirty');
+  Paper.command('save');
+  const sv = posts.find((m) => m.type === 'save');
+  ok(sv && sv.text.endsWith('textmore'), 'save posts text');
+  paper.saved('/tmp/x/a.md');
+  ok(!Paper.isDirty(), 'saved -> clean');
+
+  // ex commands still wired
+  CodeMirror.Vim.handleEx(Paper.cm, 'set nonu');
+  ok(Paper.settings.lineNumbers === false, ':set nonu');
+  CodeMirror.Vim.handleEx(Paper.cm, 'syntax on');
+  ok(Paper.settings.syntax === true && Paper.cm.getOption('mode') === 'gfm', ':syntax on -> gfm for .md');
+
+  // XSS: markdown html is sanitized
+  const md = document.createElement('div');
+  renderMarkdown(md, '<img src=x onerror="window.pwned=1"><script>window.pwned=1</script>', '');
+  ok(!md.innerHTML.includes('onerror') && !md.querySelector('script'), 'markdown sanitized');
+
+  // ---- vim on / off -------------------------------------------------------------
+  posts.length = 0;
+  paper.load('alpha beta\nbeta gamma\nbeta', '/tmp/x/v.txt');
+  ok(Paper.cm.getOption('keyMap') === 'vim' && Paper.inputMode() === 'normal', 'vim on by default, normal mode');
+  Paper.command('palette'); type('vim mode');
+  ok(rows()[0] && label(rows()[0]) === 'Vim Mode' && rows()[0].querySelector('.state').textContent === 'on', 'Vim Mode row shows on');
+  key('Enter');
+  ok(Paper.settings.vim === false && Paper.cm.getOption('keyMap') === 'default', 'toggle -> plain keymap');
+  ok(Paper.inputMode() === 'insert', 'vim off -> input mode is insert');
+  ok(posts.some((m) => m.type === 'mode' && m.mode === 'insert'), 'host told: insert (no ASCII switching)');
+  ok(posts.some((m) => m.type === 'setting' && m.key === 'vim' && m.value === false), 'vim setting saved');
+  ok(document.getElementById('mode').textContent === '', 'no vim mode indicator');
+  // plain search
+  Paper.cm.setCursor({ line: 0, ch: 0 });
+  Paper.command('find');
+  const dlg = document.querySelector('.CodeMirror-dialog input');
+  ok(!!dlg, 'plain find prompt opens');
+  dlg.value = 'BETA';
+  dlg.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 13, bubbles: true }));
+  ok(Paper.cm.getSelection() === 'beta' && Paper.cm.getCursor('from').line === 0, 'finds first match (case-insensitive)');
+  ok(document.getElementById('count').textContent === '1/3', 'counter 1/3 (got ' + document.getElementById('count').textContent + ')');
+  ok(document.querySelector('.cm-searching'), 'matches highlighted');
+  Paper.command('findNext'); Paper.command('findNext');
+  ok(Paper.cm.getCursor('from').line === 2 && document.getElementById('count').textContent === '3/3', 'find next x2 -> 3/3');
+  Paper.command('findNext');
+  ok(Paper.cm.getCursor('from').line === 0, 'wraps around');
+  Paper.command('findPrev');
+  ok(Paper.cm.getCursor('from').line === 2, 'find previous wraps back');
+  Paper.command('clearSearch');
+  ok(!document.querySelector('.cm-searching') && document.getElementById('count').textContent === '', 'clear search');
+  // back on
+  posts.length = 0;
+  Paper.command('vim');
+  ok(Paper.settings.vim === true && Paper.cm.getOption('keyMap') === 'vim' && Paper.inputMode() === 'normal', 'toggle back -> vim normal mode');
+  ok(posts.some((m) => m.type === 'mode' && m.mode === 'normal'), 'host told: normal');
+  paper.setting('vim', false);
+  ok(Paper.cm.getOption('keyMap') === 'default', 'vim setting from settings.json applies');
+  paper.setting('vim', true);
+
+  // ---- folder sidebar + quick open --------------------------------------------------
+  {
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0)); };
+    const sb = () => document.getElementById('sidebar');
+    const sbRows = () => [...sb().querySelectorAll('.sb-row')].map((r) => r.textContent.replace(/^[▸▾]/, ''));
+    const html = document.documentElement;
+    paper.load('fn main() {}', '/r/src/main.rs');
+    await settle();
+    ok(!html.classList.contains('sidebar'), 'no folder -> no sidebar');
+    posts.length = 0;
+    Paper.command('sidebar');
+    ok(posts.some((m) => m.type === 'command' && m.name === 'openFolder'), 'Toggle Sidebar without a folder -> Open Folder');
+    paper.setFolder('/r'); await settle();
+    ok(html.classList.contains('sidebar'), 'folder opened -> sidebar shown');
+    ok(sbRows().join('|') === 'src|lib.rs|main.rs|README.md', 'tree, current file revealed (got ' + sbRows().join('|') + ')');
+    ok(sb().querySelector('.current') && sb().querySelector('.current').textContent.endsWith('main.rs'), 'current file highlighted');
+    ok(Math.round(Paper.cm.getWrapperElement().getBoundingClientRect().left) === 230, 'editor starts after the sidebar');
+    // click a file while clean -> open here; while dirty -> new window
+    posts.length = 0;
+    [...sb().querySelectorAll('.sb-row')].find((r) => r.textContent.endsWith('README.md')).click();
+    ok(posts.some((m) => m.type === 'open' && m.path === '/r/README.md'), 'click file (clean) -> open in this window');
+    Paper.cm.replaceRange('x', { line: 0, ch: 0 });
+    posts.length = 0;
+    [...sb().querySelectorAll('.sb-row')].find((r) => r.textContent.endsWith('lib.rs')).click();
+    ok(posts.some((m) => m.type === 'openPath' && m.path === '/r/src/lib.rs'), 'click file (dirty) -> new window');
+    // collapse folder
+    [...sb().querySelectorAll('.sb-row')].find((r) => r.dataset.dir).click(); await settle();
+    ok(sbRows().join('|') === 'src|README.md', 'click folder collapses it');
+    // ⌘B hides / shows
+    Paper.command('sidebar');
+    ok(!html.classList.contains('sidebar') && Math.round(Paper.cm.getWrapperElement().getBoundingClientRect().left) === 0, '⌘B hides, editor full width');
+    Paper.command('sidebar'); await settle();
+    ok(html.classList.contains('sidebar'), '⌘B shows again');
+    // quick open
+    posts.length = 0;
+    Paper.command('quickOpen');
+    ok(!pal.hidden && pal.querySelector('.empty') && pal.querySelector('.empty').textContent === 'loading…', 'quick open: loading');
+    await settle();
+    ok(rows().length === 3 && posts.some((m) => m.type === 'listFiles' && m.root === '/r'), 'quick open lists the folder files');
+    type('lib');
+    ok(label(rows()[0]) === 'lib.rs' && rows()[0].querySelector('.state').textContent === 'src', 'fuzzy: lib -> src/lib.rs');
+    type('srmain');
+    ok(label(rows()[0]) === 'main.rs', 'path fuzzy: srmain -> src/main.rs');
+    Paper.cm.setValue('fn main() {}'); Paper.markClean();
+    posts.length = 0;
+    type('readme'); key('Enter');
+    ok(pal.hidden && posts.some((m) => m.type === 'open' && m.path === '/r/README.md'), 'Enter opens the file');
+    // without a folder: root from the host (git root / file folder)
+    paper.setFolder(''); await settle();
+    ok(!html.classList.contains('sidebar'), 'folder closed -> sidebar gone');
+    posts.length = 0;
+    Paper.command('quickOpen'); await settle();
+    ok(posts.some((m) => m.type === 'listDir' && m.path === '' && m.file === '/r/src/main.rs') && rows().length === 3, 'no folder: quick open asks the host for a root');
+    key('Escape');
+  }
+
+  // ---- ⌘A select all -----------------------------------------------------------
+  {
+    // close prompts earlier tests left open (Esc closes a CodeMirror dialog)
+    document.querySelectorAll('.CodeMirror-dialog input').forEach((i) =>
+      i.dispatchEvent(new KeyboardEvent('keydown', { keyCode: 27, bubbles: true })));
+    ok(!document.querySelector('.CodeMirror-dialog input'), 'no prompt open');
+    while (!pal.hidden) key('Escape');   // and the palette
+    paper.load('one\ntwo\nthree', '/tmp/x/a.txt');
+    ok(Paper.inputMode() === 'normal', 'vim normal mode');
+    Paper.command('selectAll');
+    await new Promise((r) => setTimeout(r, 0));
+    ok(Paper.cm.getSelection() === 'one\ntwo\nthree', '⌘A in normal mode selects everything (sel=' + JSON.stringify(Paper.cm.getSelection()) +
+      ' active=' + (document.activeElement && document.activeElement.tagName + '.' + document.activeElement.className) +
+      ' palette=' + !pal.hidden + ' insert=' + Paper.inputMode() + ')');
+    ok(Paper.inVisual(), 'vim shows it as a visual selection');
+    CodeMirror.Vim.handleKey(Paper.cm, 'd', 'user');
+    ok(Paper.cm.getValue() === '' && !Paper.inVisual(), '…and d deletes it');
+    paper.load('abc def', '/tmp/x/a.txt');
+    Paper.command('palette'); type('some text');
+    Paper.command('selectAll');
+    const inp = pal.querySelector('input');
+    ok(inp.selectionStart === 0 && inp.selectionEnd === 9 && Paper.cm.getSelection() === '', '⌘A in the palette selects its input only');
+    key('Escape');
+    Paper.command('vim');   // off
+    Paper.command('selectAll');
+    ok(Paper.cm.getSelection() === 'abc def', '⌘A with vim off');
+    Paper.command('vim');   // back on
+  }
+
+  // ---- text width -----------------------------------------------------------------
+  {
+    paper.load('x', '/tmp/x/w.txt');
+    paper.setting('fontSize', 12);   // 72 columns must fit the small test viewport
+    const lineLeft = () => Math.round(document.querySelector('.CodeMirror-line').getBoundingClientRect().left
+      + parseFloat(getComputedStyle(document.querySelector('.CodeMirror-line')).paddingLeft));
+    const centered = lineLeft();
+    ok(centered > 60, 'centered: text starts well inside (x=' + centered + ')');
+    Paper.command('palette'); type('text width'); key('Enter');
+    ok(rows().length === 2 && pal.querySelector('.row.sel .label').textContent.startsWith('Centered'), 'Text Width list opens on Centered');
+    key('ArrowDown');
+    ok(document.documentElement.classList.contains('fill') && lineLeft() < centered, 'preview: fill moves text to the left');
+    key('Escape');
+    ok(!document.documentElement.classList.contains('fill'), 'Esc reverts to centered');
+    key('Escape');
+    posts.length = 0;
+    Paper.command('textWidth'); key('ArrowDown'); key('Enter');
+    ok(Paper.settings.textWidth === 'fill' && lineLeft() === 28, 'fill: 28px margin (x=' + lineLeft() + ')');
+    ok(posts.some((m) => m.type === 'setting' && m.key === 'textWidth' && m.value === 'fill'), 'textWidth saved');
+    Paper.command('toggleTextWidth');
+    ok(Paper.settings.textWidth === 'center' && lineLeft() === centered, 'toggle back to centered');
+    Paper.command('textWidthFill');
+    ok(Paper.settings.textWidth === 'fill' && lineLeft() === 28, 'View menu: Fill Window');
+    Paper.command('textWidthCenter');
+    ok(Paper.settings.textWidth === 'center' && lineLeft() === centered, 'View menu: Centered');
+  }
+
+  // ---- font picker --------------------------------------------------------------
+  const fontVar = () => document.documentElement.style.getPropertyValue('--font-family');
+  paper.init({ settings: {}, shortcuts: {}, extensions: {}, fonts: [
+    { name: 'Helvetica', mono: false }, { name: 'Menlo', mono: true }, { name: 'Courier New', mono: true },
+  ] });
+  ok(fontVar() === '', 'default font: no override');
+  Paper.command('palette'); type('font'); 
+  ok(rows().some((r) => label(r).startsWith('Font') && r.querySelector('.state').textContent === 'default'), 'Font row shows "default"');
+  type('Settings Font'); key('Enter');
+  const fl = rows().map(label);
+  ok(fl[0].startsWith('Default') && fl[1] === 'Courier New' && fl[2] === 'Menlo' && fl[3] === 'Helvetica', 'default, then mono A–Z, then others (got ' + fl.join(' | ') + ')');
+  ok(rows()[2].querySelector('.label').style.fontFamily.includes('Menlo'), 'label drawn in its own font');
+  ok(rows()[1].querySelector('.state').textContent === 'mono', 'mono fonts marked');
+  posts.length = 0;
+  key('ArrowDown');   // -> Courier New (preview)
+  ok(fontVar().startsWith('"Courier New"'), 'moving the selection previews the font (got ' + fontVar() + ')');
+  ok(!posts.some((m) => m.type === 'setting'), 'preview is not saved');
+  key('Escape');      // back to top level: revert
+  ok(fontVar() === '', 'Esc reverts the preview');
+  key('Escape');
+  Paper.command('fontFamily'); type('menlo'); key('Enter');
+  ok(Paper.settings.fontFamily === 'Menlo' && fontVar().startsWith('"Menlo"'), 'Enter applies Menlo');
+  ok(posts.some((m) => m.type === 'setting' && m.key === 'fontFamily' && m.value === 'Menlo'), 'fontFamily saved via host');
+  Paper.command('fontFamily');
+  ok(label(pal.querySelector('.row.sel')) === 'Menlo' && pal.querySelector('.row.sel .mark').textContent === '●', 'list opens on the current font');
+  key('Escape'); key('Escape');
+  ok(fontVar().startsWith('"Menlo"'), 'opening and leaving keeps the saved font');
+  paper.setting('fontFamily', '');
+  ok(fontVar() === '', 'setting from another window / settings.json applies');
+  posts.length = 0;
+  Paper.command('palette'); type('edit settings'); key('Enter');
+  ok(posts.some((m) => m.type === 'command' && m.name === 'editSettings'), 'Edit Settings File -> host');
+
+  // ---- extensions: plugins, AI templates ----------------------------------------
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const runs = () => posts.filter((m) => m.type === 'runPlugin');
+  const lastRun = () => runs()[runs().length - 1];
+  const status = () => document.getElementById('status').textContent;
+  const ext = {
+    plugins: [
+      { id: 'ai', title: 'AI', role: 'ai', hidden: true, input: 'selection', output: 'insertAfter', options: [] },
+      { id: 'sort-lines', title: 'Sort Lines', input: 'selection', output: 'replace', options: [] },
+      { id: 'wc', title: 'Word Count', input: 'document', output: 'notify', options: [] },
+      { id: 'case', title: 'Case', input: 'selection', output: 'insertAfter',
+        options: [{ title: 'Upper', output: 'replace' }, { title: 'Lower' }] },
+    ],
+    templates: [
+      { id: 'translate-zh', title: 'Translate → 中文', prompt: 'Translate the text into Simplified Chinese.' },
+      { id: 'summarize', title: 'Summarize', prompt: 'Summarize {{file}}.' },
+      { id: 'fix', title: 'Fix Grammar', prompt: 'Fix grammar.', output: 'replace' },
+    ],
+  };
+  posts.length = 0;
+  paper.setExtensions(ext);
+  paper.load('first line\nHello world, this is a test.\nlast line', '/tmp/x/p.md');
+
+  Paper.command('palette');
+  ok(label(rows()[0]).startsWith('Ask AI'), 'Ask AI first in palette (got ' + label(rows()[0]) + ')');
+  ok(!rows().some((r) => label(r) === 'AI'), 'AI engine plugin itself hidden');
+  ok(!rows().some((r) => r.querySelector('.group') && r.querySelector('.group').textContent === 'Workflows'), 'no Workflows group');
+  key('Escape');
+
+  // template on a mid-line selection, user keeps typing elsewhere
+  Paper.cm.setSelection({ line: 1, ch: 0 }, { line: 1, ch: 11 });
+  Paper.command('palette'); type('中文'); key('Enter');
+  let rp = lastRun();
+  ok(rp && rp.plugin === 'ai' && rp.prompt === 'Translate the text into Simplified Chinese.' && rp.input === 'Hello world',
+     'template -> ai plugin with its prompt + selection');
+  ok(/^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Translate → 中文$/.test(status()), 'spinner + title (got ' + status() + ')');
+  const sp = document.querySelector('.CodeMirror .ext-spinner');
+  ok(sp && /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Translate → 中文$/.test(sp.textContent), 'inline spinner in the text (got ' + (sp && sp.textContent) + ')');
+  ok(sp && sp.closest('.CodeMirror-line') && sp.closest('.CodeMirror-line').textContent.startsWith('Hello world, this is a test.'),
+     'inline spinner sits at the end of the selected line');
+  ok(document.documentElement.classList.contains('ext-busy'), 'busy pointer on');
+  Paper.cm.replaceRange('!', { line: 2, ch: 9 });
+  paper.pluginResult(rp.id, true, '你好世界\n'); await tick();
+  ok(Paper.cm.getValue() === 'first line\nHello world, this is a test.\n你好世界\nlast line!', 'result on the next line');
+  ok(status() === '', 'status cleared');
+  ok(!document.querySelector('.ext-spinner') && !document.documentElement.classList.contains('ext-busy'), 'inline spinner + busy pointer removed');
+
+  // {{file}} + Ask AI free text
+  Paper.cm.setCursor({ line: 0, ch: 0 });
+  Paper.command('ai:summarize');
+  ok(lastRun().prompt === 'Summarize p.md.' && lastRun().input === 'first line', '{{file}} filled, current line as input');
+  paper.pluginResult(lastRun().id, true, 'S'); await tick();
+  Paper.command('palette'); type('ask'); key('Enter');
+  ok(!pal.hidden && pal.querySelector('input').placeholder.startsWith('Ask AI'), 'Ask AI opens free-text level');
+  type('make it rhyme');
+  ok(rows().length === 1 && label(rows()[0]) === 'Ask AI: make it rhyme', 'typed text becomes the row');
+  key('Enter');
+  ok(lastRun().prompt === 'make it rhyme', 'free-text instruction sent');
+  paper.pluginResult(lastRun().id, true, 'R'); await tick();
+
+  // Ask AI with nothing selected: write from the instruction alone
+  paper.load('Title\n\nend', '/tmp/x/s.md');
+  Paper.cm.setCursor({ line: 1, ch: 0 });   // empty line
+  posts.length = 0;
+  Paper.command('ai:ask'); type('写一段科幻小说'); key('Enter');
+  ok(lastRun() && lastRun().input === '' && lastRun().prompt === '写一段科幻小说', 'no selection: empty input, instruction only');
+  paper.pluginResult(lastRun().id, true, '星舰在黎明前起飞。\n'); await tick();
+  ok(Paper.cm.getValue() === 'Title\n星舰在黎明前起飞。\nend', 'written on the empty line (got ' + JSON.stringify(Paper.cm.getValue()) + ')');
+  Paper.cm.setCursor({ line: 0, ch: 2 });   // non-empty line, no selection
+  Paper.command('ai:ask'); type('add a subtitle'); key('Enter');
+  ok(lastRun().input === '', 'cursor on text, no selection: still no input');
+  paper.pluginResult(lastRun().id, true, 'Sub'); await tick();
+  ok(Paper.cm.getValue() === 'Title\nSub\n星舰在黎明前起飞。\nend', 'written on a new line below');
+  CodeMirror.Vim.handleEx(Paper.cm, 'ai a haiku');
+  ok(lastRun().input === '' && lastRun().prompt === 'a haiku', ':ai <instruction> without a range writes from scratch');
+  paper.pluginResult(lastRun().id, true, 'H'); await tick();
+  ok(Paper.cm.getValue().includes('\nH\n') || Paper.cm.getValue().endsWith('\nH'), ':ai result inserted');
+  Paper.cm.setCursor({ line: Paper.cm.getValue().split('\n').indexOf('Sub'), ch: 0 });
+  Paper.command('ai:summarize');
+  ok(lastRun().input === 'Sub', 'templates still use the current line (got ' + JSON.stringify(lastRun().input) + ')');
+  paper.pluginResult(lastRun().id, true, 'S'); await tick();
+
+  // replace-mode template
+  paper.load('teh cat', '/tmp/x/a.txt');
+  Paper.cm.setSelection({ line: 0, ch: 0 }, { line: 0, ch: 7 });
+  Paper.command('ai:fix'); paper.pluginResult(lastRun().id, true, 'the cat'); await tick();
+  ok(Paper.cm.getValue() === 'the cat', 'template output: replace');
+
+  // plugin options with per-option output
+  paper.load('Hi', '/tmp/x/a.txt');
+  Paper.cm.setSelection({ line: 0, ch: 0 }, { line: 0, ch: 2 });
+  Paper.command('plugin:case'); key('Enter');   // first option: Upper (replace)
+  ok(lastRun().plugin === 'case' && lastRun().option === 0, 'plugin option index sent');
+  paper.pluginResult(lastRun().id, true, 'HI'); await tick();
+  ok(Paper.cm.getValue() === 'HI', 'per-option output override (replace)');
+
+  // :ai on a line range, with a template id
+  paper.load('one\ntwo\nthree', '/tmp/x/a.md');
+  posts.length = 0;
+  CodeMirror.Vim.handleEx(Paper.cm, '2,3ai summarize');
+  ok(lastRun() && lastRun().input === 'two\nthree' && lastRun().prompt === 'Summarize a.md.', ':2,3ai <template>');
+  paper.pluginResult(lastRun().id, true, 'sum'); await tick();
+  ok(Paper.cm.getValue() === 'one\ntwo\nthree\nsum', ':ai inserts after the range');
+
+  // a no-input plugin with options (bonsai): output at the cursor, leading spaces kept
+  paper.setExtensions({ plugins: [{ id: 'bonsai', title: 'Bonsai', input: 'none', output: 'insertAfter',
+    options: [{ title: 'Small' }, { title: 'Medium' }, { title: 'Large' }] }], templates: [] });
+  paper.load('intro\n\nend', '/tmp/x/b.txt');
+  Paper.cm.setCursor({ line: 1, ch: 0 });
+  posts.length = 0;
+  Paper.command('palette'); type('bonsai'); key('Enter');
+  ok(rows().map(label).join('|') === 'Small|Medium|Large', 'bonsai options listed');
+  key('ArrowDown'); key('Enter');
+  ok(lastRun() && lastRun().plugin === 'bonsai' && lastRun().option === 1 && lastRun().input === '', 'runs with no input, option Medium');
+  paper.pluginResult(lastRun().id, true, '   &&\n  /|\\\n:___:\n'); await tick();
+  ok(Paper.cm.getValue() === 'intro\n   &&\n  /|\\\n:___:\nend', 'tree written on the empty line, indentation kept (got ' + JSON.stringify(Paper.cm.getValue()) + ')');
+  // coloured (ANSI) plugin output: plain text inserted, colours painted
+  paper.load('top\n\nend', '/tmp/x/b.txt');
+  Paper.cm.setCursor({ line: 1, ch: 0 });
+  Paper.command('palette'); type('bonsai'); key('Enter'); key('Enter');
+  paper.pluginResult(lastRun().id, true,
+    '  \x1b[38;2;46;125;50m&&\x1b[0m\n \x1b[38;5;130m/|\\\x1b[0m\n\x1b[90m:_:\x1b[0m\x1b[2K\n'); await tick();
+  ok(Paper.cm.getValue() === 'top\n  &&\n /|\\\n:_:\nend', 'ANSI codes stripped (got ' + JSON.stringify(Paper.cm.getValue()) + ')');
+  const colorAt = (line, ch) => {
+    const m = Paper.cm.findMarksAt({ line, ch: ch + 1 }).find((x) => x.css);
+    return m ? m.css : '';
+  };
+  ok(colorAt(1, 2) === 'color:rgb(46,125,50);', 'leaves green (24-bit) (got ' + colorAt(1, 2) + ')');
+  ok(colorAt(2, 1).startsWith('color:rgb(175,95,0)'), 'trunk brown (256-colour) (got ' + colorAt(2, 1) + ')');
+  ok(colorAt(3, 0) === 'color:#818383;', 'pot grey (bright black)');
+  ok(document.querySelector('.CodeMirror-line span[style*="46, 125, 50"], .CodeMirror-line span[style*="46,125,50"]'), 'rendered in colour');
+  ok(Paper.parseAnsi('plain').spans.length === 0, 'plain output: no marks');
+  paper.setExtensions(ext);
+  paper.load('one\ntwo\nthree\nsum', '/tmp/x/a.md');   // what the next test expects
+
+  // without an AI engine, templates fail cleanly
+  paper.setExtensions({ plugins: [], templates: ext.templates });
+  posts.length = 0;
+  Paper.command('ai:summarize'); await tick();
+  ok(runs().length === 0 && Paper.cm.getValue() === 'one\ntwo\nthree\nsum', 'no AI engine: nothing sent, no change');
+  ok(!Paper.info['plugin:sort-lines'] && Paper.info['ai:summarize'] && Paper.info.editAIConfig, 'reload replaces the lists');
+  paper.setExtensions({ plugins: [], templates: [], provider: 'openai' });
+  Paper.command('palette'); type('ai config');
+  const cfgRow = rows().find((r) => label(r).startsWith('Edit AI Config'));
+  ok(cfgRow && cfgRow.querySelector('.state').textContent === 'openai', 'Edit AI Config shows the provider');
+  posts.length = 0; key('Enter');
+  ok(posts.some((m) => m.type === 'command' && m.name === 'editAIConfig'), 'Edit AI Config -> host');
+
+  const pre = document.createElement('pre'); pre.id = 'results'; pre.textContent = out.join('\n');
+  document.body.appendChild(pre);
+})().catch((e) => {
+  const pre = document.getElementById('results') || document.body.appendChild(Object.assign(document.createElement('pre'), { id: 'results' }));
+  pre.textContent += '\nFAIL exception: ' + (e && e.stack || e);
+});

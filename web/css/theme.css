@@ -1,0 +1,26 @@
+/* Black-on-white / white-on-black. js/theme.js sets data-theme on <html>
+   from the 'theme' setting, so no host needs to drive the colour scheme. */
+:root {
+  color-scheme: light;
+  --paper: #ffffff;
+  --ink: #000000;
+  --faint: #b0b0b0;
+  --sel: rgba(0, 0, 0, 0.10);
+  --soft: rgba(0, 0, 0, 0.04);
+  --cursor: rgba(0, 0, 0, 0.30);
+  /* syntax: keyword string comment number def type meta */
+  --k: #7a3e9d; --s: #2f7d4f; --c: #a3a3a3; --n: #b5531e;
+  --d: #1f5fa8; --t: #8a6d00; --m: #a33b3b;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #000000;
+  --ink: #ffffff;
+  --faint: #555555;
+  --sel: rgba(255, 255, 255, 0.16);
+  --soft: rgba(255, 255, 255, 0.07);
+  --cursor: rgba(255, 255, 255, 0.40);
+  --k: #c79bea; --s: #a6d49f; --c: #6b6b6b; --n: #f0a375;
+  --d: #8db4ff; --t: #e6c47f; --m: #f08080;
+}
+html, body { margin: 0; height: 100%; background: var(--paper); }

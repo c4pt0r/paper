@@ -1,0 +1,13 @@
+{
+  "title": "Bonsai",
+  "description": "Grow a random ASCII bonsai at the cursor (an example plugin, in the spirit of cbonsai)",
+  "run": "bonsai.py",
+  "input": "none",
+  "output": "insertAfter",
+  "options": [
+    { "title": "Small", "args": ["small"] },
+    { "title": "Medium", "args": ["medium"] },
+    { "title": "Large", "args": ["large"] }
+  ],
+  "timeout": 10
+}
