@@ -5,6 +5,11 @@ vim keys.
 
 ![Paper: a coloured bonsai from the bundled plugin, a Hanshan poem, and the ⌘P command palette](docs/screenshot.png)
 
+Ask AI for an introduction to the selected poem, translate it, save — no
+toolbars, all from ⌘P (2.5× speed):
+
+![Demo: select a poem, Ask AI for an introduction, translate it to Chinese, save](docs/demo.gif)
+
 - **Blank paper**: no toolbars, one centred column (or fill the window),
   black-on-white / white-on-black, any installed font.
 - **Vim** (CodeMirror 5's vim keymap), switchable off; the input method
