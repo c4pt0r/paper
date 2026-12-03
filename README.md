@@ -3,6 +3,8 @@
 A text editor as plain as a blank sheet of paper — native macOS, WebKit inside,
 vim keys.
 
+![Paper: a coloured bonsai from the bundled plugin, a Hanshan poem, and the ⌘P command palette](docs/screenshot.png)
+
 - **Blank paper**: no toolbars, one centred column (or fill the window),
   black-on-white / white-on-black, any installed font.
 - **Vim** (CodeMirror 5's vim keymap), switchable off; the input method
