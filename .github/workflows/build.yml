@@ -45,14 +45,19 @@ jobs:
 
       - name: Package
         run: |
-          ditto -c -k --keepParent build/Paper.app "Paper-${{ steps.version.outputs.version }}-macOS.zip"
-          shasum -a 256 Paper-*-macOS.zip | tee SHA256SUMS.txt
+          V="${{ steps.version.outputs.version }}"
+          ditto -c -k --keepParent build/Paper.app "Paper-$V-macOS.zip"
+          # Disk image: Paper.app next to an Applications shortcut, drag to install.
+          mkdir dmg && ditto build/Paper.app dmg/Paper.app && ln -s /Applications dmg/Applications
+          hdiutil create -volname Paper -srcfolder dmg -fs HFS+ -format UDZO -ov "Paper-$V-macOS.dmg"
+          shasum -a 256 Paper-*-macOS.zip Paper-*-macOS.dmg | tee SHA256SUMS.txt
 
       - uses: actions/upload-artifact@v4
         with:
           name: Paper-${{ steps.version.outputs.version }}-macOS
           path: |
             Paper-*-macOS.zip
+            Paper-*-macOS.dmg
             SHA256SUMS.txt
 
       - name: Release
@@ -63,12 +68,13 @@ jobs:
           cat > notes.md <<'NOTES'
           ## Install
 
-          1. Download `Paper-*-macOS.zip`, unzip, move **Paper.app** to `/Applications`.
+          1. Download `Paper-*-macOS.dmg`, open it and drag **Paper** onto **Applications**
+             (or download the `.zip`, unzip, and move **Paper.app** to `/Applications`).
           2. The app is not notarized: the first time, right-click → **Open** (or run
              `xattr -dr com.apple.quarantine /Applications/Paper.app`).
           3. Optional: Paper menu → **Install ‘paper’ Command in PATH…**
 
           Universal (Apple silicon + Intel), macOS 13 or later.
           NOTES
-          gh release create "$GITHUB_REF_NAME" Paper-*-macOS.zip SHA256SUMS.txt \
+          gh release create "$GITHUB_REF_NAME" Paper-*-macOS.zip Paper-*-macOS.dmg SHA256SUMS.txt \
             --title "Paper $GITHUB_REF_NAME" --notes-file notes.md --generate-notes
