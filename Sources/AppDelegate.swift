@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidFinishLaunching(_ n: Notification) {
         menuSpec = try? MenuSpec(contentsOf: webRoot.appendingPathComponent("menu.json"))
         shortcuts = menuSpec?.shortcuts(format: Platform.shortcutLabel) ?? [:]
+        Plugins.installBundled(from: Bundle.main.resourceURL!.appendingPathComponent("plugins"))
         extensions = Extensions.load(defaults: Self.configDefaults)
         NSApp.mainMenu = buildMenu()
         Platform.applyTheme(Settings.all["theme"] as? String)

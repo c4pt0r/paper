@@ -25,7 +25,7 @@ toolbars, all from ⌘P (2.5× speed):
 
 ## Build
 
-Requires macOS 12+ and the Xcode command-line tools (no Xcode project).
+Requires macOS 13+ and the Xcode command-line tools (no Xcode project).
 
 ```sh
 ./build.sh             # -> build/Paper.app

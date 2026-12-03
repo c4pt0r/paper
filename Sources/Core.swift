@@ -407,3 +407,21 @@ enum Workspace {
         return (files, truncated)
     }
 }
+
+// MARK: - Bundled plugins
+
+extension Plugins {
+    /// Copy each plugin shipped in the app (Resources/plugins/<id>) into
+    /// ~/.paper/plugins unless one with that id is already there — so a
+    /// downloaded Paper.app has the ai engine, bonsai, … from the first launch,
+    /// and a user's edited copy is never overwritten.
+    static func installBundled(from bundled: URL) {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(at: bundled, includingPropertiesForKeys: nil) else { return }
+        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        for src in items where fm.fileExists(atPath: src.appendingPathComponent("plugin.json").path) {
+            let dst = directory.appendingPathComponent(src.lastPathComponent)
+            if !fm.fileExists(atPath: dst.path) { try? fm.copyItem(at: src, to: dst) }
+        }
+    }
+}

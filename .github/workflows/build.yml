@@ -1,0 +1,74 @@
+name: build
+
+# Every push / PR: universal Paper.app, page tests (Chrome + WebKit), zipped
+# app as a workflow artifact. A tag v* also publishes a GitHub Release.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # create releases on tags
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sw_vers
+          xcode-select -p
+          swiftc --version
+
+      - name: Version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev.${GITHUB_RUN_NUMBER}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Paper $v"
+
+      - name: Build (arm64 + x86_64)
+        run: |
+          UNIVERSAL=1 VERSION="${{ steps.version.outputs.version }}" BUILD_NUMBER="$GITHUB_RUN_NUMBER" ./build.sh
+          lipo -info build/Paper.app/Contents/MacOS/Paper
+          codesign --verify --deep build/Paper.app
+
+      - name: Page tests (Chrome)
+        run: tests/run.sh
+
+      - name: Page tests (WebKit)
+        run: tests/run.sh --webkit
+
+      - name: Package
+        run: |
+          ditto -c -k --keepParent build/Paper.app "Paper-${{ steps.version.outputs.version }}-macOS.zip"
+          shasum -a 256 Paper-*-macOS.zip | tee SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Paper-${{ steps.version.outputs.version }}-macOS
+          path: |
+            Paper-*-macOS.zip
+            SHA256SUMS.txt
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          ## Install
+
+          1. Download `Paper-*-macOS.zip`, unzip, move **Paper.app** to `/Applications`.
+          2. The app is not notarized: the first time, right-click → **Open** (or run
+             `xattr -dr com.apple.quarantine /Applications/Paper.app`).
+          3. Optional: Paper menu → **Install ‘paper’ Command in PATH…**
+
+          Universal (Apple silicon + Intel), macOS 13 or later.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" Paper-*-macOS.zip SHA256SUMS.txt \
+            --title "Paper $GITHUB_REF_NAME" --notes-file notes.md --generate-notes
