@@ -2,10 +2,14 @@
 // host may call is listed here; see docs/ARCHITECTURE.md for the protocol.
 (() => {
   const { cm } = Paper;
-  // focus the editor — or the palette's input while it is open
+  // focus the editor — or the input of what is open: the palette, or a
+  // CodeMirror dialog (vim's ":" line, find), which stays open while the
+  // window is away and would be stranded if the editor took the focus back
   const focus = () => {
     const pal = document.getElementById('palette');
+    const dialog = document.querySelector('.CodeMirror-dialog input');
     if (pal && !pal.hidden) pal.querySelector('input').focus();
+    else if (dialog) dialog.focus();
     else cm.focus();
   };
 

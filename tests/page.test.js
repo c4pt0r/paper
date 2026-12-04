@@ -437,6 +437,28 @@
   posts.length = 0; key('Enter');
   ok(posts.some((m) => m.type === 'command' && m.name === 'editAIConfig'), 'Edit AI Config -> host');
 
+  // ---- window focus returns to an open ":" line, not past it ------------------------
+  {
+    while (!pal.hidden) key('Escape');
+    const vimWas = Paper.settings.vim;
+    Paper.set('vim', true);
+    Paper.cm.focus();
+    CodeMirror.Vim.handleKey(Paper.cm, '<Esc>');
+    CodeMirror.Vim.handleKey(Paper.cm, ':');
+    const ex = document.querySelector('.CodeMirror-dialog input');
+    ok(!!ex, '":" opens the ex line');
+    // the window loses the focus (focusout without relatedTarget: the dialog stays) and gets it back
+    ex.blur();
+    paper.focus();
+    ok(document.activeElement === ex, 'window focus -> the open ex line, not the editor');
+    ex.value = 'set nu';
+    ex.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 13, bubbles: true }));
+    ok(!document.querySelector('.CodeMirror-dialog input'), 'Enter then closes it');
+    paper.focus();
+    ok(document.activeElement === Paper.cm.getInputField(), 'no dialog: window focus -> the editor');
+    Paper.set('vim', vimWas);
+  }
+
   // ---- keymap (js/keymap.js) + init.js (js/config.js) -------------------------------
   const K = Paper.keymap;
   const savedPlatform = Paper.platform;
