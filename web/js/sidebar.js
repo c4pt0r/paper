@@ -1,7 +1,7 @@
 // Sidebar: the files of the folder opened in this window (open a folder with
 // ⌘⇧O / "Open Folder…" / `paper <dir>`). Hidden when no folder is open; ⌘B
 // hides / shows it. Click a file to open it here (a new window when there
-// are unsaved changes, or with ⌘-click), click a folder to expand it.
+// are unsaved changes, or with ⌘-click, Ctrl-click on Linux), click a folder to expand it.
 (() => {
   const { cm } = Paper;
   const el = document.getElementById('sidebar');
@@ -74,7 +74,7 @@
       else { expanded.add(p); if (!cache.has(p)) await load(p); }
       render();
     } else {
-      openPath(p, e.metaKey);
+      openPath(p, e.metaKey || e.ctrlKey);   // ⌘-click (Ctrl-click on Linux): new window
     }
   });
 

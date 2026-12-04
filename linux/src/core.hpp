@@ -1,0 +1,115 @@
+#pragma once
+// Portable shell logic (no GTK widgets): files, settings, menu spec, plugins,
+// AI config, workspace. Mirrors Sources/Core.swift.
+#include <nlohmann/json.hpp>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+using json = nlohmann::json;
+namespace fs = std::filesystem;
+
+/// Where web/, config/, plugins/ live (installed share/paper or the source tree).
+const fs::path& resourceDir();
+inline fs::path webRoot() { return resourceDir() / "web"; }
+inline fs::path configDefaults() { return resourceDir() / "config"; }
+
+void debugLog(const std::string& s);
+/// JSON text for a JS literal; invalid UTF-8 is replaced, not thrown.
+std::string jsonText(const json& j);
+fs::path homeDir();
+/// Absolute, normalised, without trailing "/".
+fs::path standardized(const fs::path& p);
+
+namespace Files {
+/// A missing file reads as empty, like vim editing a new file.
+std::string read(const fs::path& p);           // throws std::runtime_error
+void write(const std::string& text, const fs::path& p);  // atomic; throws
+/// `~` expands; relative paths are relative to `file`'s folder (else home).
+fs::path resolve(const std::string& path, const std::optional<fs::path>& file);
+}
+
+/// Page settings in $PAPER_HOME/settings.json; the page owns keys and defaults.
+namespace Settings {
+fs::path path();
+json all();
+void set(const std::string& key, const json& value);
+fs::path prepareForEditing();
+}
+
+/// web/menu.json, decoded.
+struct MenuSpec {
+    struct Check { std::string key; json value; json fallback; };
+    struct Item {
+        bool separator = false;
+        std::string title, command, key;
+        std::vector<std::string> mods;
+        bool hidden = false;
+        std::optional<Check> check;
+        std::optional<std::vector<Item>> submenu;
+    };
+    struct Menu { std::string title; std::vector<Item> items; };
+    std::vector<Menu> menus;
+
+    static std::optional<MenuSpec> load(const fs::path& p);
+    /// First visible shortcut per command, formatted by `format`.
+    std::map<std::string, std::string> shortcuts(
+        const std::function<std::string(const std::vector<std::string>&, const std::string&)>& format) const;
+};
+
+struct Plugin {
+    struct Option { std::string title; std::vector<std::string> args; std::optional<std::string> output; };
+    std::string id;
+    fs::path dir;
+    std::string title, description, input, output, run;
+    std::vector<std::string> args;
+    std::vector<Option> options;
+    double timeout = 120;
+    std::string role, prompt;
+    bool hidden = false;
+    /// What the page needs to list and run it (no paths or commands).
+    json pageInfo() const;
+};
+
+struct PluginResult { bool ok; std::string output; };
+
+namespace Plugins {
+fs::path home();       // $PAPER_HOME, default ~/.paper
+fs::path directory();  // home/plugins
+std::vector<Plugin> load();
+/// Copy bundled plugins into directory() unless already there.
+void installBundled(const fs::path& bundled);
+/// Run through the login shell with `input` on stdin; `done` on the main loop.
+void run(const Plugin& plugin, std::optional<int> option, const std::string& prompt,
+         const std::string& input, const std::string& file,
+         const std::map<std::string, std::string>& extraEnv,
+         std::function<void(PluginResult)> done);
+}
+
+namespace AIConfig {
+fs::path userPath();
+fs::path effectivePath();
+fs::path prepareForEditing();
+bool affectsExtensions(const fs::path& p);
+}
+
+/// Everything the page needs about plugins and templates — never keys.
+struct Extensions {
+    std::vector<Plugin> plugins;
+    json templates = json::array();
+    std::string provider = "auto";
+    std::vector<std::string> errors;
+    static Extensions load();
+    json pageInfo() const;
+};
+
+namespace Workspace {
+/// The git repository containing `file`, else its folder; home for none.
+fs::path root(const std::optional<fs::path>& file);
+/// One directory: folders first, then files, natural order, no dotfiles.
+json list(const fs::path& dir);
+/// Every file under root (relative, sorted), skipping dotfiles and build dirs.
+std::pair<std::vector<std::string>, bool> allFiles(const fs::path& root, size_t limit = 20000);
+}

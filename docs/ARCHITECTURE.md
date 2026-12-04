@@ -32,7 +32,17 @@ Sources/                     macOS shell (Swift, AppKit, WebKit)
   EditorWindow.swift         one editor window; handles page messages
   PreviewWindow.swift        preview window
   AppDelegate.swift          lifecycle, menus from menu.json, settings fan-out
-bin/paper                    CLI: paper://open?path=... (works for new files)
+linux/                       Linux shell (C++, GTK 4, WebKitGTK 6.0) — same structure
+  src/core.cpp               Files, Settings, MenuSpec, Plugins, AIConfig, Workspace (std + GLib)
+  src/platform.cpp           IME (fcitx5 / ibus), GTK dark preference, links, fonts (Pango), CLI install
+  src/web.cpp                web view, navigation guard, context menu, callJS
+  src/editor_window.cpp      one editor window; handles page messages
+  src/preview_window.cpp     preview window
+  src/app.cpp                lifecycle, F10 menu from menu.json, settings fan-out
+  src/main.cpp               GtkApplication: single instance over D-Bus, `paper file` forwards
+  keys.js                    menu.json shortcuts, matched inside the page (see below)
+  tests/webkit-run.cpp       page tests in WebKitGTK
+bin/paper                    macOS CLI: paper://open?path=... (works for new files)
 plugins/                     bundled plugins (installed to ~/.paper/plugins)
 config/ai.json               default AI config: provider, templates (bundled)
 tests/run.sh                 page tests in headless Chrome
@@ -97,7 +107,26 @@ fullscreen new open`; everything else is sent to the page as
 `paper.command(name)`. The shell also sends shortcut labels per command to
 the page (`init.shortcuts`) so the palette can show them.
 
-## Porting checklist (e.g. Linux / GTK4 + WebKitGTK)
+## The Linux shell
+
+`linux/` follows the checklist below. Differences from macOS:
+
+- **Shortcuts.** ⌘ is Ctrl, which vim, CodeMirror and text fields also want,
+  and WebKitGTK sees keys before GTK. So no GTK accelerators: `linux/keys.js`
+  is injected into every page (bindings from `menu.json`) and decides per key
+  press — vim in normal / visual mode keeps ^A ^F ^B, the palette and other
+  text fields keep ^A ^N ^P ^J ^K ^Z ^Y, cut / copy / paste stay native.
+  Everything else runs `Paper.command(name)`, or posts
+  `{ type: 'menu', command }` for shell commands. ⌃⌘F is F11; F10 shows the
+  menus as a popover (no menu bar — blank paper).
+- **CLI.** The binary is the CLI: GApplication forwards `paper a.md dir/` to
+  the running instance over D-Bus; from a terminal it detaches unless `-f`.
+- **Settings** stay in `~/.paper` (`$PAPER_HOME`) so plugins and the AI
+  config work unchanged on both platforms.
+- Window placement (cascade, preview beside the editor) is up to the window
+  manager; `hide` / `hideOthers` are dropped.
+
+## Porting checklist (e.g. another toolkit)
 
 WebKitGTK exposes the same `window.webkit.messageHandlers` API, so `web/`
 runs unchanged. The new shell needs:

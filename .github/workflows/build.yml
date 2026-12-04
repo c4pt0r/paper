@@ -78,3 +78,52 @@ jobs:
           NOTES
           gh release create "$GITHUB_REF_NAME" Paper-*-macOS.zip Paper-*-macOS.dmg SHA256SUMS.txt \
             --title "Paper $GITHUB_REF_NAME" --notes-file notes.md --generate-notes
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build libgtk-4-dev libwebkitgtk-6.0-dev \
+            nlohmann-json3-dev xvfb
+
+      - name: Version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev.${GITHUB_RUN_NUMBER}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: VERSION="${{ steps.version.outputs.version }}" linux/build.sh
+
+      - name: Page tests (Chrome)
+        run: tests/run.sh
+
+      - name: Page tests (WebKitGTK)
+        run: xvfb-run -a tests/run.sh --webkit
+
+      - name: Package
+        run: |
+          V="${{ steps.version.outputs.version }}"
+          DESTDIR="$PWD/pkg" cmake --install linux/build --prefix /usr/local
+          tar -C pkg/usr/local -czf "Paper-$V-linux-$(uname -m).tar.gz" .
+          sha256sum Paper-*-linux-*.tar.gz | tee SHA256SUMS-linux.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Paper-${{ steps.version.outputs.version }}-linux
+          path: |
+            Paper-*-linux-*.tar.gz
+            SHA256SUMS-linux.txt
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the macOS job creates the release; wait for it, then attach
+          for i in $(seq 30); do gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && break; sleep 20; done
+          gh release upload "$GITHUB_REF_NAME" Paper-*-linux-*.tar.gz SHA256SUMS-linux.txt --clobber

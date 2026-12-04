@@ -1,0 +1,299 @@
+#include "app.hpp"
+#include "platform.hpp"
+
+EditorWindow::EditorWindow() {}
+
+void EditorWindow::init() {
+    std::weak_ptr<EditorWindow> weak = shared_from_this();
+    web = makeWebView([weak](const json& m) { if (auto s = weak.lock()) s->message(m); });
+    window = GTK_WINDOW(gtk_application_window_new(App::shared().gtk));
+    gtk_window_set_default_size(window, 820, 900);
+    gtk_window_set_child(window, GTK_WIDGET(web));
+    g_object_set_data(G_OBJECT(window), "paper-editor", this);
+    g_signal_connect(window, "close-request", G_CALLBACK(onCloseRequest), this);
+    g_signal_connect(window, "notify::is-active", G_CALLBACK(+[](GObject* w, GParamSpec*, gpointer d) {
+        if (!gtk_window_is_active(GTK_WINDOW(w))) return;
+        auto* self = static_cast<EditorWindow*>(d);
+        callJS(self->web, "paper.focus");
+        callJS(self->web, "paper.windowFocused");
+        // re-apply the IME rule for the current vim mode
+        evalJS(self->web, "window.Paper && Paper.inputMode()", [](const json& r) {
+            if (r.is_string()) Platform::vimModeChanged(r.get<std::string>());
+        });
+    }), this);
+    updateTitle();
+    loadPage(web, "index.html");
+}
+
+EditorWindow::~EditorWindow() { debugLog("EditorWindow freed"); }
+
+void EditorWindow::show() {
+    if (auto cur = App::shared().current(); cur && cur.get() != this) {
+        int w, h;
+        gtk_window_get_default_size(cur->window, &w, &h);
+        int cw = gtk_widget_get_width(GTK_WIDGET(cur->window)), ch = gtk_widget_get_height(GTK_WIDGET(cur->window));
+        if (cw > 0 && ch > 0) gtk_window_set_default_size(window, cw, ch);
+    }
+    gtk_window_present(window);
+    gtk_widget_grab_focus(GTK_WIDGET(web));
+}
+
+void EditorWindow::command(const std::string& name) { callJS(web, "paper.command", {name}); }
+
+void EditorWindow::setting(const std::string& key, const json& value) {
+    callJS(web, "paper.setting", {key, value});
+    if (preview) preview->setting(key, value);
+}
+
+// ---- files ----------------------------------------------------------------------
+
+void EditorWindow::open(const fs::path& file) {
+    debugLog("EditorWindow.open " + file.string());
+    std::string text;
+    try { text = Files::read(file); } catch (...) {
+        return callJS(web, "paper.error", {"E484: Can't open file " + file.string()});
+    }
+    setURL(file);
+    Platform::noteRecent(file);
+    if (ready) callJS(web, "paper.load", {text, file.string()});
+    else pendingText = text;
+}
+
+void EditorWindow::setFolder(const fs::path& dir) {
+    folder = standardized(dir);
+    updateTitle();
+    if (ready) callJS(web, "paper.setFolder", {folder->string()});
+}
+
+std::string EditorWindow::baseTitle() const {
+    if (url) return url->filename().string();
+    if (folder) return folder->filename().string();
+    return "Untitled";
+}
+
+void EditorWindow::updateTitle() {
+    std::string t = baseTitle();
+    gtk_window_set_title(window, ((isDirty ? "• " : "") + t).c_str());
+    if (preview) preview->setTitle("Preview — " + t);
+}
+
+void EditorWindow::setURL(const std::optional<fs::path>& u) {
+    url = u;
+    updateTitle();
+}
+
+void EditorWindow::setDirty(bool d) {
+    if (isDirty == d) return;
+    isDirty = d;
+    updateTitle();
+}
+
+void EditorWindow::save(const std::string& text, const std::optional<fs::path>& target, bool thenClose) {
+    if (!target) {
+        GtkFileDialog* dlg = gtk_file_dialog_new();
+        gtk_file_dialog_set_initial_name(dlg, url ? url->filename().c_str() : "Untitled.txt");
+        if (url) {
+            GFile* dir = g_file_new_for_path(url->parent_path().c_str());
+            gtk_file_dialog_set_initial_folder(dlg, dir);
+            g_object_unref(dir);
+        }
+        struct Ctx { std::weak_ptr<EditorWindow> self; std::string text; bool thenClose; };
+        auto* ctx = new Ctx{weak_from_this(), text, thenClose};
+        gtk_file_dialog_save(dlg, window, nullptr, [](GObject* src, GAsyncResult* res, gpointer d) {
+            std::unique_ptr<Ctx> ctx(static_cast<Ctx*>(d));
+            GFile* f = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(src), res, nullptr);
+            auto self = ctx->self.lock();
+            if (f && self) {
+                gchar* p = g_file_get_path(f);
+                if (p) self->save(ctx->text, fs::path(p), ctx->thenClose);
+                g_free(p);
+            }
+            if (f) g_object_unref(f);
+        }, ctx);
+        g_object_unref(dlg);
+        return;
+    }
+    try { Files::write(text, *target); } catch (const std::exception& e) {
+        return callJS(web, "paper.error", {std::string("E212: Can't open file for writing: ") + e.what()});
+    }
+    setURL(*target);
+    Platform::noteRecent(*target);
+    callJS(web, "paper.saved", {target->string()});
+    if (AIConfig::affectsExtensions(*target)) App::shared().reloadExtensions();
+    if (standardized(*target) == standardized(Settings::path())) App::shared().reloadSettings();
+    if (thenClose) { isDirty = false; forceClose(); }
+}
+
+// ---- page -> host ---------------------------------------------------------------
+
+static std::string str(const json& m, const char* k) {
+    return m.contains(k) && m[k].is_string() ? m[k].get<std::string>() : "";
+}
+static bool flag(const json& m, const char* k) { return m.contains(k) && m[k].is_boolean() && m[k].get<bool>(); }
+static int num(const json& m, const char* k) { return m.contains(k) && m[k].is_number() ? m[k].get<int>() : 0; }
+
+void EditorWindow::message(const json& m) {
+    std::string type = m["type"];
+    if (g_getenv("PAPER_DEBUG")) {
+        json brief = m;
+        brief.erase("text");
+        brief.erase("input");
+        debugLog("page→host " + jsonText(brief));
+    }
+    App& app = App::shared();
+    if (type == "ready") {
+        ready = true;
+        json sc = json::object();
+        for (auto& [k, v] : app.shortcuts) sc[k] = v;
+        callJS(web, "paper.init", {{{"settings", Settings::all()}, {"shortcuts", sc},
+                                    {"extensions", app.extensions.pageInfo()}, {"fonts", app.fonts()}}});
+        if (folder) callJS(web, "paper.setFolder", {folder->string()});
+        if (pendingText && url) { callJS(web, "paper.load", {*pendingText, url->string()}); pendingText.reset(); }
+    } else if (type == "mode") {
+        if (gtk_window_is_active(window)) Platform::vimModeChanged(str(m, "mode"));
+    } else if (type == "dirty") {
+        setDirty(flag(m, "dirty"));
+    } else if (type == "save") {
+        std::string path = str(m, "path");
+        std::optional<fs::path> target;
+        if (!flag(m, "saveAs")) target = path.empty() ? url : std::optional<fs::path>(Files::resolve(path, url));
+        save(str(m, "text"), target, flag(m, "quit"));
+    } else if (type == "quit") {
+        isDirty = false;
+        forceClose();
+    } else if (type == "open") {
+        std::string path = str(m, "path");
+        if (!path.empty()) open(Files::resolve(path, url));
+        else if (url) open(*url);
+        else callJS(web, "paper.error", {"E32: No file name"});
+    } else if (type == "new") {
+        app.newDocument();
+    } else if (type == "listDir") {
+        // path "" = the workspace root for `file` (or this window's file)
+        std::string path = str(m, "path"), file = str(m, "file");
+        fs::path dir = !path.empty() ? standardized(path)
+            : folder ? *folder : Workspace::root(file.empty() ? url : std::optional<fs::path>(file));
+        callJS(web, "paper.reply", {num(m, "id"), true, {{"path", dir.string()}, {"entries", Workspace::list(dir)}}});
+    } else if (type == "listFiles") {
+        struct Job { std::weak_ptr<EditorWindow> self; int id; fs::path root; json reply; };
+        auto* job = new Job{weak_from_this(), num(m, "id"), fs::path(str(m, "root")), json()};
+        GTask* task = g_task_new(nullptr, nullptr, [](GObject*, GAsyncResult*, gpointer d) {
+            std::unique_ptr<Job> job(static_cast<Job*>(d));
+            if (auto self = job->self.lock()) callJS(self->web, "paper.reply", {job->id, true, job->reply});
+        }, job);
+        g_task_set_task_data(task, job, nullptr);
+        g_task_run_in_thread(task, [](GTask* t, gpointer, gpointer d, GCancellable*) {
+            auto* job = static_cast<Job*>(d);
+            auto [files, truncated] = Workspace::allFiles(job->root);
+            job->reply = {{"root", job->root.string()}, {"files", files}, {"truncated", truncated}};
+            g_task_return_boolean(t, TRUE);
+        });
+        g_object_unref(task);
+    } else if (type == "runPlugin") {
+        runPlugin(m);
+    } else if (type == "reloadPlugins") {
+        app.reloadExtensions();
+    } else if (type == "command") {
+        app.runHostCommand(str(m, "name"), window);
+    } else if (type == "menu") {   // keys.js
+        app.runMenuCommand(str(m, "command"), window);
+    } else if (type == "setting") {
+        app.settingChanged(str(m, "key"), m.contains("value") ? m["value"] : json(), this);
+    } else if (type == "previewWindow") {
+        flag(m, "open") ? openPreview() : closePreview();
+    } else if (type == "preview") {
+        if (preview) preview->update(str(m, "text"), str(m, "dir"));
+    } else if (type == "previewScroll") {
+        if (preview) preview->scroll(m.contains("ratio") && m["ratio"].is_number() ? m["ratio"].get<double>() : 0);
+    } else if (type == "openLink") {
+        Platform::openExternal(str(m, "url"));
+    } else if (type == "openPath") {
+        app.openFile(str(m, "path"), folder);
+    }
+}
+
+// ---- plugins --------------------------------------------------------------------
+
+void EditorWindow::extensionsChanged(const Extensions& ext) { callJS(web, "paper.setExtensions", {ext.pageInfo()}); }
+
+void EditorWindow::runPlugin(const json& m) {
+    int id = num(m, "id");
+    std::string pid = str(m, "plugin");
+    const auto& plugins = App::shared().extensions.plugins;
+    auto it = std::find_if(plugins.begin(), plugins.end(), [&](const Plugin& p) { return p.id == pid; });
+    if (it == plugins.end()) return callJS(web, "paper.pluginResult", {id, false, "plugin not found: " + pid});
+    std::optional<int> option;
+    if (m.contains("option") && m["option"].is_number()) option = m["option"].get<int>();
+    std::weak_ptr<EditorWindow> weak = weak_from_this();
+    Plugins::run(*it, option, str(m, "prompt"), str(m, "input"), str(m, "file"),
+                 {{"PAPER_AI_CONFIG", AIConfig::effectivePath().string()}}, [weak, id](PluginResult r) {
+                     if (auto self = weak.lock()) callJS(self->web, "paper.pluginResult", {id, r.ok, r.output});
+                 });
+}
+
+// ---- preview window ---------------------------------------------------------------
+
+void EditorWindow::openPreview() {
+    if (preview) { gtk_window_present(preview->window); return; }
+    preview = std::make_unique<PreviewWindow>(window);
+    preview->setTitle("Preview — " + baseTitle());
+    std::weak_ptr<EditorWindow> weak = weak_from_this();
+    preview->onReady = [weak] { if (auto s = weak.lock()) callJS(s->web, "paper.previewReady"); };
+    preview->onUserClose = [weak] {
+        auto s = weak.lock();
+        if (!s) return;
+        // destroyed after this handler returns
+        g_idle_add_once([](gpointer p) { delete static_cast<PreviewWindow*>(p); }, s->preview.release());
+        callJS(s->web, "paper.previewClosed");
+    };
+    preview->onMenu = [weak](const std::string& name) {
+        if (auto s = weak.lock()) {
+            if (name == "close" && s->preview) return gtk_window_close(s->preview->window);
+            App::shared().runMenuCommand(name, s->window);
+        }
+    };
+    gtk_window_present(window);  // keep typing in the editor
+}
+
+void EditorWindow::closePreview() {
+    if (!preview) return;
+    preview->close();
+    preview.reset();
+}
+
+// ---- window ---------------------------------------------------------------------
+
+void EditorWindow::forceClose() {
+    closing = true;
+    gtk_window_close(window);
+}
+
+void EditorWindow::requestClose() { gtk_window_close(window); }
+
+gboolean EditorWindow::onCloseRequest(GtkWindow*, gpointer d) {
+    auto* self = static_cast<EditorWindow*>(d);
+    if (self->isDirty && !self->closing) {
+        GtkAlertDialog* a = gtk_alert_dialog_new("Save changes to %s?", self->baseTitle().c_str());
+        const char* buttons[] = {"Save", "Cancel", "Don't Save", nullptr};
+        gtk_alert_dialog_set_buttons(a, buttons);
+        gtk_alert_dialog_set_cancel_button(a, 1);
+        gtk_alert_dialog_set_default_button(a, 0);
+        auto* weak = new std::weak_ptr<EditorWindow>(self->weak_from_this());
+        gtk_alert_dialog_choose(a, self->window, nullptr, [](GObject* src, GAsyncResult* res, gpointer d) {
+            std::unique_ptr<std::weak_ptr<EditorWindow>> weak(static_cast<std::weak_ptr<EditorWindow>*>(d));
+            int r = gtk_alert_dialog_choose_finish(GTK_ALERT_DIALOG(src), res, nullptr);
+            auto s = weak->lock();
+            if (!s) return;
+            if (r == 0) s->command("saveAndClose");
+            else if (r == 2) { s->isDirty = false; s->forceClose(); }
+        }, weak);
+        g_object_unref(a);
+        return TRUE;
+    }
+    self->closePreview();
+    detachBridge(self->web);
+    g_signal_handlers_disconnect_by_data(self->window, self);
+    // the window goes away with this handler's FALSE; drop our object after
+    App::shared().removeEditor(self);
+    return FALSE;
+}

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Paper
+GenericName=Text Editor
+Comment=A text editor as plain as a blank sheet of paper — vim keys
+Exec=paper %F
+Icon=io.github.c4pt0r.Paper
+Terminal=false
+Categories=Utility;TextEditor;Development;
+MimeType=text/plain;text/markdown;text/x-markdown;
+StartupNotify=true
+StartupWMClass=paper
+DBusActivatable=false
+Keywords=text;editor;vim;markdown;

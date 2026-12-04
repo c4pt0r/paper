@@ -1,7 +1,7 @@
 # Paper
 
-A text editor as plain as a blank sheet of paper — native macOS, WebKit inside,
-vim keys.
+A text editor as plain as a blank sheet of paper — native macOS and Linux,
+WebKit inside, vim keys.
 
 ![Paper: a coloured bonsai from the bundled plugin, a Hanshan poem, and the ⌘P command palette](docs/screenshot.png)
 
@@ -25,6 +25,8 @@ toolbars, all from ⌘P (2.5× speed):
 
 ## Build
 
+### macOS
+
 Requires macOS 13+ and the Xcode command-line tools (no Xcode project).
 
 ```sh
@@ -32,18 +34,39 @@ Requires macOS 13+ and the Xcode command-line tools (no Xcode project).
 ./build.sh --install   # also copy to /Applications, link `paper`, install plugins
 ```
 
+### Linux
+
+GTK 4 + WebKitGTK 6.0, a small C++ shell in `linux/`. On Debian / Ubuntu 24.04+:
+
+```sh
+sudo apt install build-essential cmake ninja-build libgtk-4-dev libwebkitgtk-6.0-dev nlohmann-json3-dev
+linux/build.sh             # -> linux/build/paper (runs from the source tree)
+linux/build.sh --install   # ~/.local/bin/paper, ~/.local/share/paper, .desktop entry, icon
+```
+
+`paper file.md` hands files to the running instance (one per session, over
+D-Bus) and returns to the prompt; `paper -f` stays in the foreground.
+Shortcuts are the macOS ones with Ctrl for ⌘ (Ctrl+P palette, Ctrl+O go to
+file, Ctrl+S save …, F11 full screen); **F10** shows the menu. In vim normal
+mode Ctrl+A / Ctrl+F / Ctrl+B are vim's (increment, page down / up) — use
+the palette, `/` or `:` for select all, find and the sidebar there.
+In vim normal mode the input method switches to ASCII through
+`fcitx5-remote -c` or `ibus engine xkb:us::eng` (override with
+`PAPER_IME_ASCII="<command>"`, empty to disable).
+
 ## Layout
 
 The editor itself is `web/` (HTML/CSS/JS, host-agnostic); `Sources/` is the
-macOS shell around it. Porting to Linux means a new shell, not a new editor —
-see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the page ↔ host
-protocol and a porting checklist.
+macOS shell around it and `linux/` the Linux one (GTK 4 + WebKitGTK, C++) —
+a new platform means a new shell, not a new editor. See
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the page ↔ host protocol.
 
 ## Tests
 
 ```sh
 tests/run.sh            # page tests in headless Chrome
-tests/run.sh --webkit   # the same tests in WebKit (the engine Paper uses)
+tests/run.sh --webkit   # the same tests in WebKit (the engine Paper uses;
+                        # WebKitGTK on Linux — needs a display, e.g. xvfb-run)
 ```
 
 Bundled: [CodeMirror 5](https://codemirror.net/5/) with its vim keymap,
