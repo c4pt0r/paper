@@ -3,7 +3,7 @@
 #   PAPER_VERSION=0.2.0 makepkg       # version override (CI passes the tag)
 # The command is /usr/bin/paper-editor: libpaper (cups) owns /usr/bin/paper.
 pkgname=paper-editor
-pkgver=${PAPER_VERSION:-0.1.0}
+pkgver=${PAPER_VERSION:-0.2.0}
 pkgver=${pkgver//-/_}               # pkgver may not contain '-'
 pkgrel=1
 pkgdesc='A text editor as plain as a blank sheet of paper — vim keys'

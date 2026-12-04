@@ -6,7 +6,7 @@
 set -e
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=$PWD
-V="${1:-${VERSION:-0.1.0}}"
+V="${1:-${VERSION:-0.2.0}}"
 DEBV=$(printf %s "$V" | sed 's/-/~/')      # 0.0.0-dev.12 -> 0.0.0~dev.12 (sorts before 0.0.0)
 ARCH=$(dpkg --print-architecture)
 WORK=$(mktemp -d)
