@@ -21,7 +21,27 @@ toolbars, all from ⌘P (2.5× speed):
   OpenAI / Claude API / `claude` CLI providers — `~/.paper/ai.json`.
 - **Plugins**: any program that reads stdin and writes stdout, e.g. the
   bundled `bonsai` (a coloured ASCII bonsai). See [docs/PLUGINS.md](docs/PLUGINS.md).
-- **`paper` command** for the terminal; settings in `~/.paper/settings.json`.
+- **One config file**, `~/.paper/init.js` (like nvim's `init.lua`): settings,
+  shortcuts, vim mappings and your own commands. See [docs/CONFIG.md](docs/CONFIG.md).
+- **`paper` command** for the terminal.
+
+## Configure
+
+**Edit Config (init.js)** in the palette opens `~/.paper/init.js` (created from
+a commented template); saving it applies it to every window.
+
+```js
+paper.set('fontSize', 16);
+paper.map('mod+k', 'palette');            // mod: ⌘ on macOS, Ctrl on Linux
+paper.unmap('mod+q');
+paper.vim.map('jj', '<Esc>', 'insert');
+paper.command('insertDate', {
+  title: 'Insert Date',
+  run: () => paper.editor.replaceSelection(new Date().toISOString().slice(0, 10)),
+});
+```
+
+Full API: [docs/CONFIG.md](docs/CONFIG.md).
 
 ## Install
 

@@ -77,6 +77,26 @@ enum OpenRequest {
     }
 }
 
+/// The user's config script, ~/.paper/init.js (web/js/config.js runs it).
+enum Config {
+    static var url: URL { Plugins.home.appendingPathComponent("init.js") }
+
+    /// { path, source } for the page; source "" when there is no file.
+    static func load() -> [String: Any] {
+        ["path": url.path, "source": (try? String(contentsOf: url, encoding: .utf8)) ?? ""]
+    }
+
+    /// Create it from the bundled template (config/init.js) if missing.
+    static func prepareForEditing(defaults: URL) -> URL {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: url.path) {
+            try? fm.createDirectory(at: Plugins.home, withIntermediateDirectories: true)
+            try? fm.copyItem(at: defaults.appendingPathComponent("init.js"), to: url)
+        }
+        return url
+    }
+}
+
 /// web/menu.json, decoded.
 struct MenuSpec {
     struct Item {
@@ -105,6 +125,22 @@ struct MenuSpec {
             for case let i? in items {
                 if let sub = i.submenu { visit(sub); continue }
                 if !i.key.isEmpty && !i.hidden && out[i.command] == nil { out[i.command] = format(i.mods, i.key) }
+            }
+        }
+        menus.forEach { visit($0.items) }
+        return out
+    }
+
+    /// Default bindings for the page's keymap: { "cmd+shift+p": command },
+    /// first item per combo (web/js/keymap.js normalizes the names).
+    func bindings() -> [String: String] {
+        var out: [String: String] = [:]
+        func visit(_ items: [Item?]) {
+            for case let i? in items {
+                if let sub = i.submenu { visit(sub); continue }
+                guard !i.key.isEmpty else { continue }
+                let combo = (i.mods + [i.key.lowercased()]).joined(separator: "+")
+                if out[combo] == nil { out[combo] = i.command }
             }
         }
         menus.forEach { visit($0.items) }

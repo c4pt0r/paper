@@ -127,6 +127,26 @@ fs::path Settings::prepareForEditing() {
     return path();
 }
 
+// ---- Config (init.js) -----------------------------------------------------------
+
+fs::path Config::path() { return Plugins::home() / "init.js"; }
+
+json Config::load() {
+    std::ifstream f(path());
+    std::stringstream ss;
+    if (f) ss << f.rdbuf();
+    return {{"path", path().string()}, {"source", ss.str()}};
+}
+
+fs::path Config::prepareForEditing() {
+    std::error_code ec;
+    if (!fs::exists(path(), ec)) {
+        fs::create_directories(Plugins::home(), ec);
+        fs::copy_file(configDefaults() / "init.js", path(), ec);
+    }
+    return path();
+}
+
 // ---- MenuSpec -------------------------------------------------------------------
 
 static std::vector<MenuSpec::Item> menuItems(const json& list) {

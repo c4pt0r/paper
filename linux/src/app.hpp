@@ -23,6 +23,13 @@ public:
     void settingChanged(const std::string& key, const json& value, EditorWindow* source);
     void reloadSettings();
     void reloadExtensions();
+    /// init.js changed: run it again in every editor.
+    void reloadConfig();
+    /// Shortcuts the user's init.js changed, { command: combo | "" } (keymap.js
+    /// publish): shown in the F10 menu.
+    void applyKeymap(const json& keys);
+    /// Default bindings for the page, { combo: command } (menu.json + F10).
+    json bindings() const;
     /// A shell command requested by a page (palette / ex / shortcut) for `window`.
     void runHostCommand(const std::string& name, GtkWindow* window);
     /// A menu item / shortcut: native commands here, others to the current page.
@@ -34,6 +41,8 @@ private:
     std::optional<MenuSpec> menuSpec;
     std::optional<json> fontList;
     GMenu* menuModel = nullptr;
+    std::map<std::string, std::string> keyOverrides;  // command -> combo ("" = none), from init.js
+    void rebuildMenu();
     std::vector<std::pair<std::string, MenuSpec::Check>> checks;  // action name -> setting
     GMenu* buildMenu(const std::vector<MenuSpec::Item>& items);
     void refreshChecks();
@@ -45,3 +54,4 @@ private:
 /// Commands a page may ask the shell to run (Host.post({type:'command'})) and
 /// menu items that are handled natively rather than by the page.
 bool isNativeCommand(const std::string& name);
+json nativeCommandNames();

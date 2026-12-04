@@ -50,6 +50,7 @@ public:
     void open(const fs::path& file);
     void setFolder(const fs::path& dir);
     void extensionsChanged(const Extensions& ext);
+    void reloadConfig(const json& config);
     /// Ask to save if dirty, else close.
     void requestClose();
 

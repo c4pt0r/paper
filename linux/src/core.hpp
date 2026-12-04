@@ -39,6 +39,15 @@ void set(const std::string& key, const json& value);
 fs::path prepareForEditing();
 }
 
+/// The user's config script, $PAPER_HOME/init.js (web/js/config.js runs it).
+namespace Config {
+fs::path path();
+/// { path, source } for the page; source "" when there is no file.
+json load();
+/// Create it from the bundled template (config/init.js) if missing.
+fs::path prepareForEditing();
+}
+
 /// web/menu.json, decoded.
 struct MenuSpec {
     struct Check { std::string key; json value; json fallback; };

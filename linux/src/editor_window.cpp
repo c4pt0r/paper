@@ -121,6 +121,7 @@ void EditorWindow::save(const std::string& text, const std::optional<fs::path>& 
     callJS(web, "paper.saved", {target->string()});
     if (AIConfig::affectsExtensions(*target)) App::shared().reloadExtensions();
     if (standardized(*target) == standardized(Settings::path())) App::shared().reloadSettings();
+    if (standardized(*target) == standardized(Config::path())) App::shared().reloadConfig();
     if (thenClose) { isDirty = false; forceClose(); }
 }
 
@@ -146,7 +147,9 @@ void EditorWindow::message(const json& m) {
         json sc = json::object();
         for (auto& [k, v] : app.shortcuts) sc[k] = v;
         callJS(web, "paper.init", {{{"settings", Settings::all()}, {"shortcuts", sc},
-                                    {"extensions", app.extensions.pageInfo()}, {"fonts", app.fonts()}}});
+                                    {"extensions", app.extensions.pageInfo()}, {"fonts", app.fonts()},
+                                    {"keys", app.bindings()}, {"native", nativeCommandNames()}, {"platform", "linux"},
+                                    {"config", Config::load()}}});
         if (folder) callJS(web, "paper.setFolder", {folder->string()});
         if (pendingText && url) { callJS(web, "paper.load", {*pendingText, url->string()}); pendingText.reset(); }
     } else if (type == "mode") {
@@ -193,6 +196,10 @@ void EditorWindow::message(const json& m) {
         runPlugin(m);
     } else if (type == "reloadPlugins") {
         app.reloadExtensions();
+    } else if (type == "reloadConfig") {
+        app.reloadConfig();
+    } else if (type == "keymap") {
+        app.applyKeymap(m.contains("keys") ? m["keys"] : json());
     } else if (type == "command") {
         app.runHostCommand(str(m, "name"), window);
     } else if (type == "menu") {   // keys.js
@@ -215,6 +222,10 @@ void EditorWindow::message(const json& m) {
 // ---- plugins --------------------------------------------------------------------
 
 void EditorWindow::extensionsChanged(const Extensions& ext) { callJS(web, "paper.setExtensions", {ext.pageInfo()}); }
+
+void EditorWindow::reloadConfig(const json& config) {
+    if (ready) callJS(web, "paper.reloadConfig", {config});
+}
 
 void EditorWindow::runPlugin(const json& m) {
     int id = num(m, "id");

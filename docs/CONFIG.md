@@ -1,0 +1,89 @@
+# Configuring Paper: `~/.paper/init.js`
+
+One file for settings, shortcuts, vim mappings and your own commands — like
+nvim's `init.lua`, but JavaScript (the editor is a web page, so that is its
+native language). Open it with **Edit Config (init.js)** from the palette
+(⌘P / Ctrl+P); the first time, it is created from a commented template.
+
+It runs in every editor window when the window opens, and again in all of them
+when you save it from Paper (or run **Reload Config**). An error is shown at
+the bottom of the window with its line (`init.js:12: unknown setting "fontsize"`)
+and the rest of the file is skipped; **Edit Config** then shows `error`.
+
+`$PAPER_HOME` moves the whole folder (default `~/.paper`).
+
+## Example
+
+```js
+// settings: the same keys as settings.json
+paper.set('fontSize', 16);
+paper.set('theme', 'dark');
+
+// shortcuts: "mod" is ⌘ on macOS, Ctrl on Linux
+paper.map('mod+k', 'palette');
+paper.map('mod+e', 'sidebar');
+paper.map('f5', () => paper.run('previewSplit'));
+paper.unmap('mod+q');                 // no more accidental quits
+
+// vim
+paper.vim.map('jj', '<Esc>', 'insert');
+paper.vim.noremap('H', '^');
+paper.vim.ex('W', () => paper.run('save'));
+
+// a command of your own: in the palette (group "User"), mappable
+paper.command('insertDate', {
+  title: 'Insert Date',
+  run: () => paper.editor.replaceSelection(new Date().toISOString().slice(0, 10)),
+});
+paper.map('mod+shift+;', 'insertDate');
+```
+
+## API
+
+| | |
+|---|---|
+| `paper.set(key, value)` | A setting: `vim`, `fontSize`, `fontFamily`, `textWidth` (`center` / `fill`), `lineNumbers`, `syntax`, `theme` (`system` / `light` / `dark`). |
+| `paper.get(key)` | Its current value. |
+| `paper.map(keys, command)` | Bind a shortcut to a command name or a function. |
+| `paper.unmap(keys)` | Remove a binding, a default one included. |
+| `paper.keymap()` | Every binding in effect, `{ combo: command }`. |
+| `paper.command(name, { title, run, state? })` | Define a command (or `paper.command(name, fn)`); with a title it is listed in the palette. |
+| `paper.run(name)` | Run a command. |
+| `paper.commands()` | All command names. |
+| `paper.notify(text)` | A message at the bottom of the window. |
+| `paper.vim.map(lhs, rhs, mode?)` / `noremap` / `unmap` | CodeMirror vim's `:map`; mode `normal`, `insert` or `visual` (default: normal and visual). |
+| `paper.vim.ex(name, fn)` | An ex command: `:name args` calls `fn(args, params)`. |
+| `paper.editor` | The CodeMirror 5 instance, for anything else. |
+| `paper.platform` | `'mac'` or `'linux'`. |
+| `paper.file` | `{ path, name, dir }` of the file in the window. |
+
+### Keys
+
+`mod` is the primary modifier (⌘ / Ctrl); also `ctrl`, `alt` (`option`),
+`shift`, `super`. Keys: letters, digits, punctuation (`mod+=`, `mod++`,
+`mod+shift+;`), `f1`–`f24`, `enter`, `esc`, `tab`, `space`, `backspace`,
+`delete`, `insert`, `home`, `end`, `pageup`, `pagedown`, `up`, `down`, `left`,
+`right`. Case doesn't matter.
+
+### Commands
+
+Anything in the palette, by name: `save`, `saveAs`, `new`, `open`, `quickOpen`,
+`openFolder`, `close`, `quit`, `palette`, `sidebar`, `find`, `findNext`,
+`findPrev`, `previewSplit`, `previewWindow`, `fontBigger`, `fontSmaller`,
+`fontReset`, `lineNumbers`, `syntax`, `vim`, `toggleTheme`, `theme`, `fullscreen`,
+plugin commands (`plugin:<id>`), AI templates (`ai:<id>`) … `paper.commands()`
+lists them all.
+
+## How it fits together
+
+- **Defaults** come from `web/menu.json`; your maps are layered on top. The
+  palette shows the shortcut in effect, and so do the menus (the macOS menu bar,
+  the F10 menu on Linux).
+- **Settings** set here are also stored in `settings.json`, like a change made
+  from the palette; `init.js` runs again at every start, so it wins. Change a
+  setting from the palette and it stays until the next start.
+- **Explicit maps win.** Without a map, vim in normal mode keeps Ctrl+A / F / B
+  on Linux; with `paper.map('ctrl+b', …)` the map gets it.
+- **The preview window** keeps the default shortcuts.
+- The file is code run in the editor page, like a plugin you installed
+  yourself: Paper never writes or downloads it.

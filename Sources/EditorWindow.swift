@@ -93,6 +93,7 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         web.call("paper.saved", target.path)
         if AIConfig.affectsExtensions(target) { app?.reloadExtensions() }
         if target.standardizedFileURL == Settings.url.standardizedFileURL { app?.reloadSettings() }
+        if target.standardizedFileURL == Config.url.standardizedFileURL { app?.reloadConfig() }
         if thenClose { isDirty = false; window.close() }
     }
 
@@ -108,7 +109,9 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         case "ready":
             ready = true
             web.call("paper.init", ["settings": Settings.all, "shortcuts": app?.shortcuts ?? [:],
-                                    "extensions": app?.extensions.pageInfo ?? [:], "fonts": app?.fonts ?? []])
+                                    "extensions": app?.extensions.pageInfo ?? [:], "fonts": app?.fonts ?? [],
+                                    "keys": app?.bindings ?? [:], "native": AppDelegate.nativeCommands,
+                                    "platform": "mac", "config": Config.load()])
             if let f = folder { web.call("paper.setFolder", f.path) }
             if let t = pendingText, let u = url { pendingText = nil; web.call("paper.load", t, u.path) }
         case "mode":
@@ -152,6 +155,12 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
             runPlugin(m)
         case "reloadPlugins":
             app?.reloadExtensions()
+        case "reloadConfig":
+            app?.reloadConfig()
+        case "keymap":
+            app?.applyKeymap(m.body["keys"] as? [String: String] ?? [:])
+        case "menu":
+            app?.runMenuCommand(m.string("command"), for: window)
         case "command":
             app?.runHostCommand(m.string("name"), for: window)
         case "setting":
@@ -176,6 +185,11 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     /// Plugins / templates changed (reload): tell the page.
     func extensionsChanged(_ ext: Extensions) {
         web.call("paper.setExtensions", ext.pageInfo)
+    }
+
+    /// init.js was saved / reloaded.
+    func reloadConfig(_ config: [String: Any]) {
+        if ready { web.call("paper.reloadConfig", config) }
     }
 
     private func runPlugin(_ m: PageMessage) {

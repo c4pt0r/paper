@@ -437,6 +437,97 @@
   posts.length = 0; key('Enter');
   ok(posts.some((m) => m.type === 'command' && m.name === 'editAIConfig'), 'Edit AI Config -> host');
 
+  // ---- keymap (js/keymap.js) + init.js (js/config.js) -------------------------------
+  const K = Paper.keymap;
+  const savedPlatform = Paper.platform;
+  Paper.platform = 'mac';
+  ok(K.normalize('Mod+Shift+P') === 'shift+meta+p', 'mac: mod is ⌘ (got ' + K.normalize('Mod+Shift+P') + ')');
+  ok(K.label('shift+meta+p') === '⇧⌘P', 'mac label ⇧⌘P');
+  Paper.platform = 'linux';
+  ok(K.normalize('Mod+Shift+P') === 'ctrl+shift+p', 'linux: mod is Ctrl');
+  ok(K.normalize('cmd+=') === 'ctrl+=' && K.normalize('mod++') === 'ctrl++' && K.normalize('Esc') === 'escape', 'cmd alias, "+" key, key aliases');
+  ok(K.label('ctrl+shift+p') === 'Ctrl+Shift+P' && K.label('ctrl++') === 'Ctrl++' && K.label('f5') === 'F5', 'linux labels');
+  let threw = ''; try { K.normalize('hyper+x'); } catch (e) { threw = e.message; }
+  ok(threw.includes('unknown modifier'), 'bad modifier rejected');
+
+  K.setDefaults({ 'ctrl+b': 'sidebar', 'ctrl+shift+l': 'lineNumbers', 'ctrl+q': 'quit', 'ctrl+c': 'copy' },
+                { lineNumbers: 'Ctrl+Shift+L', quit: 'Ctrl+Q' }, ['quit']);
+  const press = (k, o = {}) => {
+    const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...o });
+    Paper.cm.getInputField().dispatchEvent(ev);
+    return ev.defaultPrevented;
+  };
+  Paper.cm.focus();
+  const ln0 = Paper.settings.lineNumbers;
+  ok(press('L', { ctrlKey: true, shiftKey: true }) && Paper.settings.lineNumbers === !ln0, 'default shortcut runs its command');
+  posts.length = 0;
+  press('q', { ctrlKey: true });
+  ok(posts.some((m) => m.type === 'menu' && m.command === 'quit'), 'native command posted to the host');
+  ok(!press('c', { ctrlKey: true }), 'copy on its default key stays native');
+  ok(!press('b', { ctrlKey: true }), 'vim normal mode keeps ^B');
+
+  posts.length = 0;
+  window.__f5 = 0; window.__hello = false; window.__hi = false;
+  Paper.config.run({ path: '/h/.paper/init.js', source: [
+    "paper.set('fontSize', 18);",
+    "paper.map('mod+k', 'lineNumbers');",
+    "paper.unmap('ctrl+q');",
+    "paper.map('f5', () => { window.__f5++; });",
+    "paper.command('hello', { title: 'Say Hello', run: () => { window.__hello = true; } });",
+    "paper.map('mod+shift+l', 'hello');",
+    "paper.map('ctrl+b', 'hello');",
+    "paper.vim.map('jj', '<Esc>', 'insert');",
+    "paper.vim.ex('Hi', () => { window.__hi = true; });",
+  ].join('\n') });
+  ok(!Paper.config.error, 'init.js runs (' + Paper.config.error + ')');
+  const km = posts.find((m) => m.type === 'keymap');
+  ok(Paper.settings.fontSize === 18 && posts.some((m) => m.type === 'setting' && m.key === 'fontSize' && m.value === 18), 'paper.set applies and persists');
+  const ln1 = Paper.settings.lineNumbers;
+  press('k', { ctrlKey: true });
+  ok(Paper.settings.lineNumbers === !ln1, 'paper.map: Ctrl+K -> lineNumbers');
+  posts.length = 0;
+  ok(!press('q', { ctrlKey: true }) && !posts.some((m) => m.type === 'menu'), 'paper.unmap removes a default');
+  press('F5');
+  ok(window.__f5 === 1, 'map to a function (F5)');
+  press('L', { ctrlKey: true, shiftKey: true });
+  ok(window.__hello, 'a default key remapped to a user command');
+  window.__hello = false;
+  ok(press('b', { ctrlKey: true }) && window.__hello, 'an explicit map beats vim\'s ^B');
+  ok(Paper.shortcuts.lineNumbers === 'Ctrl+K' && Paper.shortcuts.hello === 'Ctrl+B' && !Paper.shortcuts.quit,
+     'labels follow the maps (' + JSON.stringify(Paper.shortcuts) + ')');
+  ok(km && km.keys.lineNumbers === 'ctrl+k' && km.keys.quit === '' && km.keys.sidebar === '' && km.keys.hello === 'ctrl+b',
+     'keymap published to the host (' + JSON.stringify(km && km.keys) + ')');
+  Paper.command('palette'); type('say hello');
+  const helloRow = rows().find((r) => label(r) === 'Say Hello');
+  ok(helloRow && helloRow.querySelector('.keys').textContent === 'Ctrl+B', 'user command in the palette with its key');
+  key('Escape');
+  Paper.cm.focus();
+  CodeMirror.Vim.handleKey(Paper.cm, 'i');
+  CodeMirror.Vim.handleKey(Paper.cm, 'j'); CodeMirror.Vim.handleKey(Paper.cm, 'j');
+  ok(!Paper.cm.state.vim.insertMode, 'paper.vim.map: jj leaves insert mode');
+  CodeMirror.Vim.handleEx(Paper.cm, 'Hi');
+  ok(window.__hi, 'paper.vim.ex defines :Hi');
+
+  Paper.config.run({ source: "\npaper.set('nope', 1);" });
+  ok(Paper.config.error.startsWith('init.js:2: unknown setting'), 'error with its line (' + Paper.config.error + ')');
+  Paper.config.run({ source: "// one\n// two\nfoo.bar();" });
+  ok(Paper.config.error.startsWith('init.js:3: ') && Paper.config.error.includes('foo'), 'runtime error with its line (' + Paper.config.error + ')');
+  Paper.config.run({ source: "paper.map('mod+k', 'noSuchCommand');" });
+  ok(Paper.config.error.includes('unknown command'), 'unknown command reported');
+  Paper.config.run({ source: '// one\npaper.map(;' });
+  ok(Paper.config.error.startsWith('init.js:2: '), 'syntax error with its line (' + Paper.config.error + ')');
+
+  Paper.config.run({ source: '' });
+  const ln2 = Paper.settings.lineNumbers;
+  press('k', { ctrlKey: true });
+  ok(Paper.settings.lineNumbers === ln2 && !Paper.info.hello && Paper.shortcuts.lineNumbers === 'Ctrl+Shift+L',
+     're-run resets maps, commands and labels');
+  CodeMirror.Vim.handleKey(Paper.cm, 'i');
+  CodeMirror.Vim.handleKey(Paper.cm, 'j'); CodeMirror.Vim.handleKey(Paper.cm, 'j');
+  ok(Paper.cm.state.vim.insertMode, 'vim maps cleared');
+  CodeMirror.Vim.handleKey(Paper.cm, '<Esc>');
+  Paper.platform = savedPlatform;
+
   const pre = document.createElement('pre'); pre.id = 'results'; pre.textContent = out.join('\n');
   document.body.appendChild(pre);
 })().catch((e) => {

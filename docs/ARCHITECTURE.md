@@ -15,6 +15,7 @@ web/                         portable — identical on every host
   js/bridge.js               ONLY place that knows how to reach the host
   js/theme.js                'theme' setting -> data-theme
   js/core.js                 Paper runtime: events, settings, commands, dirty state
+  js/keymap.js               shortcuts on every host: menu.json defaults + init.js maps, dispatch, labels
   js/files.js                load/save, :w :q :e ...
   js/view.js                 font size, line numbers, syntax, theme
   js/search.js               ⌘F / n / N + match counter
@@ -22,6 +23,7 @@ web/                         portable — identical on every host
   js/palette.js              ⌘P command palette (also ⌘O quick open lists)
   js/sidebar.js              folder sidebar (⌘B) + quick open (⌘O)
   js/extensions.js           plugins and AI templates in the palette (docs/PLUGINS.md)
+  js/config.js               runs ~/.paper/init.js, the user's config (docs/CONFIG.md)
   js/markdown.js             marked + DOMPurify renderer (shared)
   js/main.js                 window.paper — host-facing API, startup
   js/preview-page.js         window.preview — API of preview.html
@@ -45,6 +47,7 @@ linux/                       Linux shell (C++, GTK 4, WebKitGTK 6.0) — same st
 bin/paper                    macOS CLI: paper://open?path=... (works for new files)
 plugins/                     bundled plugins (installed to ~/.paper/plugins)
 config/ai.json               default AI config: provider, templates (bundled)
+config/init.js               template for ~/.paper/init.js (Edit Config)
 tests/run.sh                 page tests in headless Chrome
 ```
 
@@ -69,14 +72,17 @@ Page → host: `Host.post({ type, ... })` (WebKit: `window.webkit.messageHandler
 
 | type | fields | host does |
 |---|---|---|
-| `ready` | | call `paper.init({ settings, shortcuts, extensions, fonts })`, then `paper.load` if a file is pending |
+| `ready` | | call `paper.init({ settings, shortcuts, extensions, fonts, keys, native, platform, config })`, then `paper.load` if a file is pending |
 | `dirty` | `dirty` | mark window edited |
 | `mode` | `mode` (vim) | IME hook (switch to ASCII outside insert mode) |
 | `save` | `text, path, quit, saveAs` | resolve path (or ask), write, then `paper.saved(path)` or `paper.error(msg)`; close if `quit` |
 | `quit` | | close window without asking |
 | `open` | `path` ('' = reload) | read file, `paper.load(text, path)` |
 | `new` | | new editor window |
-| `command` | `name` | shell command: `new open close minimize zoom fullscreen quit openPluginsFolder editAIConfig editSettings installCLI openFolder` |
+| `command` | `name` | shell command: `new open close minimize zoom fullscreen quit openPluginsFolder editAIConfig editSettings editConfig installCLI openFolder` |
+| `menu` | `command` | a native command from the page's keymap (one of `init.native`): run it like its menu item |
+| `keymap` | `keys` | `{ command: combo \| "" }` for the commands whose shortcut init.js changed: re-key those menu items (`""` = none), restore the others |
+| `reloadConfig` | | re-read init.js, `paper.reloadConfig({ path, source })` in every editor (also after saving init.js) |
 | `listDir` | `id, path, file` | `paper.reply(id, true, { path, entries: [{ name, dir }] })`; `path` "" = the window's folder, else the git root / folder of `file` |
 | `listFiles` | `id, root` | every file under `root` (relative, skips dotfiles / node_modules / build …, max 20000), off the main thread: `paper.reply(id, true, { root, files, truncated })` |
 | `runPlugin` | `id, plugin, option, prompt, input, file` | run the plugin (stdin = input, `PAPER_AI_CONFIG` = AI config path), then `paper.pluginResult(id, ok, output)` |
@@ -88,7 +94,12 @@ Page → host: `Host.post({ type, ... })` (WebKit: `window.webkit.messageHandler
 | `openLink` | `url` | open http(s)/mailto externally |
 | `openPath` | `path` | open a local file in Paper |
 
-Host → editor page (`window.paper`): `init({settings, shortcuts})`,
+`init` fields: `keys` — default bindings `{ combo: command }` from menu.json
+(combos like `cmd+shift+p`, `ctrl+shift+p`; the page normalizes them, `cmd` =
+the primary modifier); `native` — commands the page posts as `menu`;
+`platform` — `mac` / `linux`; `config` — `{ path, source }` of init.js.
+
+Host → editor page (`window.paper`): `init({settings, shortcuts, ...})`, `reloadConfig(config)`,
 `load(text, path)`, `setPath(path)`, `saved(path)`, `error(msg)`,
 `setting(key, value)`, `command(name)`, `setExtensions(ext)`,
 `pluginResult(id, ok, output)`, `reply(id, ok, data)` (answer to a `listDir` / `listFiles` request), `setFolder(path)` (a folder was opened in this window: show the sidebar), `windowFocused()`, `previewReady()`, `previewClosed()`, `focus()`.
@@ -104,16 +115,29 @@ Each item: `title`, `command`, optional `key`, `mods` (default `["cmd"]`;
 the macOS application menu. The shell handles these commands natively:
 `about hide hideOthers quit close cut copy paste selectAll minimize zoom
 fullscreen new open`; everything else is sent to the page as
-`paper.command(name)`. The shell also sends shortcut labels per command to
-the page (`init.shortcuts`) so the palette can show them.
+`paper.command(name)`. The shell also sends shortcut labels per command
+(`init.shortcuts`) and the bindings themselves (`init.keys`) to the page.
+
+## Shortcuts and init.js
+
+`js/keymap.js` holds the editor page's keymap on every host: the menu.json
+defaults plus the user's `paper.map` / `paper.unmap` from `~/.paper/init.js`
+(`js/config.js`, docs/CONFIG.md). It dispatches the keys that reach the page
+and computes the palette's labels. On macOS the menu bar claims its key
+equivalents first, so after init.js runs the page posts `keymap` — the
+commands whose shortcut changed — and the shell re-keys those menu items;
+the page then gets every other key. On Linux nothing is claimed before the
+page (see below), and `keymap` only updates the F10 menu's labels.
 
 ## The Linux shell
 
 `linux/` follows the checklist below. Differences from macOS:
 
 - **Shortcuts.** ⌘ is Ctrl, which vim, CodeMirror and text fields also want,
-  and WebKitGTK sees keys before GTK. So no GTK accelerators: `linux/keys.js`
-  is injected into every page (bindings from `menu.json`) and decides per key
+  and WebKitGTK sees keys before GTK. So no GTK accelerators: the editor page
+  dispatches them itself (`js/keymap.js`, with the user's init.js), and
+  `linux/keys.js`, injected into every page, does the same for pages without
+  that keymap (the preview). Both decide per key
   press — vim in normal / visual mode keeps ^A ^F ^B, the palette and other
   text fields keep ^A ^N ^P ^J ^K ^Z ^Y, cut / copy / paste stay native.
   Everything else runs `Paper.command(name)`, or posts

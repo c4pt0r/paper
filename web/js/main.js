@@ -13,13 +13,19 @@
     /**
      * After 'ready'. settings: stored { key: value }. shortcuts: display
      * strings by command name, from the host's menu (e.g. { save: '⌘S' }).
+     * keys: default bindings { combo: command } (menu.json); native: commands
+     * the host runs; platform: 'mac' | 'linux'; config: init.js { path, source }.
      */
-    init({ settings = {}, shortcuts = {}, extensions = {}, fonts = [] } = {}) {
-      Paper.shortcuts = shortcuts;
+    init({ settings = {}, shortcuts = {}, extensions = {}, fonts = [], keys = {}, native = [], platform, config } = {}) {
+      if (platform) Paper.platform = platform;
+      Paper.keymap.setDefaults(keys, shortcuts, native);
       Paper.fonts = fonts;   // [{ name, mono }] for the font picker
       Paper.setExtensions(extensions);
       for (const [k, v] of Object.entries(settings)) Paper.set(k, v, { persist: false });
+      if (config) Paper.config.run(config);
     },
+    /** init.js was saved / reloaded: { path, source }. */
+    reloadConfig: (config) => Paper.config.run(config || {}),
     load: (text, path) => Paper.load(text, path),
     setPath: (path) => Paper.setPath(path),
     saved: (path) => Paper.saved(path),

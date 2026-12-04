@@ -5,6 +5,9 @@
 // before GTK does. So menu.json shortcuts are matched in the page, where we
 // can tell who should get the key: vim in normal mode keeps ^A ^F ^B, the
 // palette keeps ^N ^P ^J ^K, cut / copy / paste stay native.
+//
+// The editor page has its own keymap (web/js/keymap.js: these defaults plus
+// the user's init.js), so this only serves pages without one (the preview).
 (() => {
   const BINDINGS = __BINDINGS__;          // { 'ctrl+s': 'save', 'f11': 'fullscreen', ... }
   const NATIVE = new Set(__NATIVE__);     // run by the shell, not the page
@@ -25,6 +28,7 @@
 
   addEventListener('keydown', (e) => {
     if (e.isComposing || e.metaKey) return;
+    if (window.Paper && window.Paper.keymap) return;   // the editor page: js/keymap.js
     let c = combo(e);
     let cmd = BINDINGS[c];
     // '+' and the like are typed with Shift

@@ -8,6 +8,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var menuSpec: MenuSpec?
     /// Shortcut labels by command name, sent to pages for the palette.
     private(set) var shortcuts: [String: String] = [:]
+    /// Default bindings for the page's keymap, { "cmd+shift+p": command } (menu.json).
+    private(set) var bindings: [String: String] = [:]
+    /// Menu items with a command, for re-keying them from the user's init.js.
+    private var commandItems: [(item: NSMenuItem, spec: MenuSpec.Item)] = []
+    /// Shortcuts init.js changed: { command: combo | "" } (keymap.js publish).
+    private var keyOverrides: [String: String] = [:]
     /// Plugins and AI templates (docs/PLUGINS.md).
     private(set) var extensions = Extensions()
     var plugins: [Plugin] { extensions.plugins }
@@ -26,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationDidFinishLaunching(_ n: Notification) {
         menuSpec = try? MenuSpec(contentsOf: webRoot.appendingPathComponent("menu.json"))
         shortcuts = menuSpec?.shortcuts(format: Platform.shortcutLabel) ?? [:]
+        bindings = menuSpec?.bindings() ?? [:]
         Plugins.installBundled(from: Bundle.main.resourceURL!.appendingPathComponent("plugins"))
         extensions = Extensions.load(defaults: Self.configDefaults)
         NSApp.mainMenu = buildMenu()
@@ -164,6 +171,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         editors.forEach { $0.extensionsChanged(extensions) }
     }
 
+    /// init.js changed: run it again in every editor.
+    func reloadConfig() {
+        let config = Config.load()
+        editors.forEach { $0.reloadConfig(config) }
+    }
+
+    /// Commands the page posts as { type: 'menu' } instead of running them itself.
+    static let nativeCommands: [String] = Array(responderCommands.keys) +
+        ["new", "open", "openFolder", "installCLI", "editSettings", "editAIConfig", "editConfig", "openPluginsFolder"]
+
+    /// A native command from the page's keymap (a shortcut the menu bar didn't claim).
+    func runMenuCommand(_ name: String, for window: NSWindow) {
+        if let sel = Self.responderCommands[name] { NSApp.sendAction(sel, to: nil, from: nil) }
+        else { runHostCommand(name, for: window) }
+    }
+
+    /// Re-key the menu items whose shortcut init.js changed; restore the rest.
+    func applyKeymap(_ keys: [String: String]) {
+        guard keys != keyOverrides else { return }   // every window publishes the same map
+        keyOverrides = keys
+        for (mi, spec) in commandItems {
+            if let combo = keys[spec.command] {
+                // a hidden alternative (⌘+ for Bigger) goes; the page still runs it if bound
+                let k = spec.hidden ? nil : Self.keyEquivalent(combo)
+                mi.keyEquivalent = k?.key ?? ""
+                mi.keyEquivalentModifierMask = k?.mods ?? []
+            } else {
+                mi.keyEquivalent = spec.key
+                mi.keyEquivalentModifierMask = Self.modifiers(spec.mods)
+            }
+        }
+    }
+
+    /// keymap.js combo ("shift+meta+p", "meta++", "f5") -> menu key equivalent.
+    private static func keyEquivalent(_ combo: String) -> (key: String, mods: NSEvent.ModifierFlags)? {
+        var parts = combo.components(separatedBy: "+")
+        var key = parts.removeLast()
+        if key.isEmpty, parts.last == "" { parts.removeLast(); key = "+" }   // "meta++"
+        var mods: NSEvent.ModifierFlags = []
+        for p in parts {
+            switch p {
+            case "ctrl": mods.insert(.control)
+            case "alt": mods.insert(.option)
+            case "shift": mods.insert(.shift)
+            case "meta": mods.insert(.command)
+            default: return nil
+            }
+        }
+        let named: [String: Int] = [
+            "arrowup": NSUpArrowFunctionKey, "arrowdown": NSDownArrowFunctionKey,
+            "arrowleft": NSLeftArrowFunctionKey, "arrowright": NSRightArrowFunctionKey,
+            "home": NSHomeFunctionKey, "end": NSEndFunctionKey, "pageup": NSPageUpFunctionKey,
+            "pagedown": NSPageDownFunctionKey, "delete": NSDeleteFunctionKey, "insert": NSInsertFunctionKey,
+            "enter": 0x0d, "tab": 0x09, "space": 0x20, "escape": 0x1b, "backspace": 0x08,
+        ]
+        var code = named[key]
+        if code == nil, key.count > 1, key.hasPrefix("f"), let n = Int(key.dropFirst()), (1...24).contains(n) {
+            code = NSF1FunctionKey + n - 1
+        }
+        if let code {
+            guard let scalar = UnicodeScalar(UInt32(code)) else { return nil }
+            return (String(Character(scalar)), mods)
+        }
+        return key.count == 1 ? (key, mods) : nil
+    }
+
     /// A shell command requested by a page (palette / ex), for its window.
     func runHostCommand(_ name: String, for window: NSWindow) {
         switch name {
@@ -180,6 +253,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             openFile(Settings.prepareForEditing())
         case "editAIConfig":
             openFile(AIConfig.prepareForEditing(defaults: Self.configDefaults))
+        case "editConfig":
+            openFile(Config.prepareForEditing(defaults: Self.configDefaults))
         case "openPluginsFolder":
             try? FileManager.default.createDirectory(at: Plugins.directory, withIntermediateDirectories: true)
             Platform.reveal(Plugins.directory)
@@ -233,6 +308,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 if let c = item.check { menuChecks[ObjectIdentifier(mi)] = c }
             }
             mi.keyEquivalentModifierMask = Self.modifiers(item.mods)
+            if !item.command.isEmpty { commandItems.append((mi, item)) }
             if item.hidden { mi.isHidden = true; mi.allowsKeyEquivalentWhenHidden = true }
             menu.addItem(mi)
         }

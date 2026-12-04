@@ -12,9 +12,10 @@ App& App::shared() {
 
 static const std::set<std::string> nativeCommands = {
     "about", "new", "open", "openFolder", "close", "quit", "minimize", "zoom", "fullscreen",
-    "installCLI", "editSettings", "editAIConfig", "openPluginsFolder", "$menu"};
+    "installCLI", "editSettings", "editAIConfig", "editConfig", "openPluginsFolder", "$menu"};
 
 bool isNativeCommand(const std::string& name) { return nativeCommands.count(name) > 0; }
+json nativeCommandNames() { return json(std::vector<std::string>(nativeCommands.begin(), nativeCommands.end())); }
 
 /// Menu items that make no sense on Linux.
 static bool macOnly(const MenuSpec::Item& i) { return i.command == "hide" || i.command == "hideOthers"; }
@@ -37,13 +38,7 @@ void App::startup() {
     g_action_map_add_action(G_ACTION_MAP(gtk), G_ACTION(cmd));
     g_object_unref(cmd);
 
-    menuModel = g_menu_new();
-    if (menuSpec)
-        for (const auto& m : menuSpec->menus) {
-            GMenu* sub = buildMenu(m.items);
-            g_menu_append_submenu(menuModel, m.title == "$app" ? "Paper" : m.title.c_str(), G_MENU_MODEL(sub));
-            g_object_unref(sub);
-        }
+    rebuildMenu();
 }
 
 const json& App::fonts() {
@@ -51,11 +46,7 @@ const json& App::fonts() {
     return *fontList;
 }
 
-std::string App::keyScript() const {
-    std::ifstream f(resourceDir() / "linux" / "keys.js");
-    std::stringstream ss;
-    ss << f.rdbuf();
-    std::string src = ss.str();
+json App::bindings() const {
     json bindings = {{"f10", "$menu"}};
     std::function<void(const std::vector<MenuSpec::Item>&)> visit = [&](const std::vector<MenuSpec::Item>& items) {
         for (const auto& i : items) {
@@ -67,11 +58,19 @@ std::string App::keyScript() const {
         }
     };
     if (menuSpec) for (const auto& m : menuSpec->menus) visit(m.items);
+    return bindings;
+}
+
+std::string App::keyScript() const {
+    std::ifstream f(resourceDir() / "linux" / "keys.js");
+    std::stringstream ss;
+    ss << f.rdbuf();
+    std::string src = ss.str();
     auto replace = [&](const std::string& from, const std::string& to) {
         if (auto p = src.find(from); p != std::string::npos) src.replace(p, from.size(), to);
     };
-    replace("__BINDINGS__", jsonText(bindings));
-    replace("__NATIVE__", jsonText(json(std::vector<std::string>(nativeCommands.begin(), nativeCommands.end()))));
+    replace("__BINDINGS__", jsonText(bindings()));
+    replace("__NATIVE__", jsonText(nativeCommandNames()));
     return src;
 }
 
@@ -191,6 +190,21 @@ void App::reloadExtensions() {
     for (auto& e : editors) e->extensionsChanged(extensions);
 }
 
+void App::reloadConfig() {
+    json config = Config::load();
+    for (auto& e : editors) e->reloadConfig(config);
+}
+
+void App::applyKeymap(const json& keys) {
+    std::map<std::string, std::string> next;
+    if (keys.is_object())
+        for (auto& [cmd, combo] : keys.items())
+            if (combo.is_string()) next[cmd] = combo.get<std::string>();
+    if (next == keyOverrides) return;   // every window publishes the same map
+    keyOverrides = std::move(next);
+    rebuildMenu();
+}
+
 // ---- commands -------------------------------------------------------------------
 
 void App::runHostCommand(const std::string& name, GtkWindow* window) {
@@ -212,6 +226,7 @@ void App::runHostCommand(const std::string& name, GtkWindow* window) {
     else if (name == "openFolder") chooseFolder(window);
     else if (name == "editSettings") openFile(Settings::prepareForEditing());
     else if (name == "editAIConfig") openFile(AIConfig::prepareForEditing());
+    else if (name == "editConfig") openFile(Config::prepareForEditing());
     else if (name == "openPluginsFolder") {
         std::error_code ec;
         fs::create_directories(Plugins::directory(), ec);
@@ -256,6 +271,46 @@ void App::runMenuCommand(const std::string& name, GtkWindow* window) {
 
 // ---- menu (web/menu.json), shown with F10 ----------------------------------------
 
+/// keymap.js combo ("ctrl+shift+p", "f5") -> GTK accelerator ("<Control><Shift>p").
+static std::string comboAccelerator(const std::string& combo) {
+    static const std::map<std::string, std::string> mods = {
+        {"ctrl", "<Control>"}, {"alt", "<Alt>"}, {"shift", "<Shift>"}, {"meta", "<Super>"}};
+    static const std::map<std::string, std::string> keys = {
+        {"=", "equal"}, {"+", "plus"}, {"-", "minus"}, {"[", "bracketleft"}, {"]", "bracketright"},
+        {";", "semicolon"}, {"'", "apostrophe"}, {",", "comma"}, {".", "period"}, {"/", "slash"},
+        {"\\", "backslash"}, {"`", "grave"}, {"enter", "Return"}, {"escape", "Escape"}, {"tab", "Tab"},
+        {"space", "space"}, {"backspace", "BackSpace"}, {"delete", "Delete"}, {"insert", "Insert"},
+        {"home", "Home"}, {"end", "End"}, {"pageup", "Page_Up"}, {"pagedown", "Page_Down"},
+        {"arrowup", "Up"}, {"arrowdown", "Down"}, {"arrowleft", "Left"}, {"arrowright", "Right"}};
+    std::string out, rest = combo;
+    for (size_t p; (p = rest.find('+')) != std::string::npos && p > 0;) {   // "ctrl++": the key is '+'
+        auto it = mods.find(rest.substr(0, p));
+        if (it == mods.end()) break;
+        out += it->second;
+        rest = rest.substr(p + 1);
+    }
+    if (auto it = keys.find(rest); it != keys.end()) return out + it->second;
+    if (rest.size() > 1 && rest[0] == 'f') return out + "F" + rest.substr(1);   // f5 -> F5
+    return out + rest;
+}
+
+void App::rebuildMenu() {
+    GMenu* model = g_menu_new();
+    checks.clear();
+    if (menuSpec)
+        for (const auto& m : menuSpec->menus) {
+            GMenu* sub = buildMenu(m.items);
+            g_menu_append_submenu(model, m.title == "$app" ? "Paper" : m.title.c_str(), G_MENU_MODEL(sub));
+            g_object_unref(sub);
+        }
+    for (auto& e : editors)   // popovers already made
+        if (auto* pop = g_object_get_data(G_OBJECT(e->window), "paper-menu"))
+            gtk_popover_menu_set_menu_model(GTK_POPOVER_MENU(pop), G_MENU_MODEL(model));
+    if (menuModel) g_object_unref(menuModel);
+    menuModel = model;
+    refreshChecks();
+}
+
 GMenu* App::buildMenu(const std::vector<MenuSpec::Item>& items) {
     GMenu* menu = g_menu_new();
     GMenu* section = g_menu_new();
@@ -290,8 +345,12 @@ GMenu* App::buildMenu(const std::vector<MenuSpec::Item>& items) {
         } else {
             g_menu_item_set_action_and_target_value(mi, "app.cmd", g_variant_new_string(i.command.c_str()));
         }
-        if (!i.key.empty())
+        if (auto o = keyOverrides.find(i.command); o != keyOverrides.end()) {
+            if (!o->second.empty())
+                g_menu_item_set_attribute(mi, "accel", "s", comboAccelerator(o->second).c_str());
+        } else if (!i.key.empty()) {
             g_menu_item_set_attribute(mi, "accel", "s", Platform::accelerator(i.mods, i.key).c_str());
+        }
         g_menu_append_item(section, mi);
         g_object_unref(mi);
     }
