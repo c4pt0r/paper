@@ -24,3 +24,49 @@
   --d: #8db4ff; --t: #e6c47f; --m: #f08080;
 }
 html, body { margin: 0; height: 100%; background: var(--paper); }
+
+/* Colour themes: js/theme.js sets data-palette on <html> to the lightTheme
+   setting in light mode and the darkTheme setting in dark mode (none for the
+   defaults above, White and Black). Each sets every variable above. */
+:root[data-palette="sepia"] {
+  color-scheme: light;
+  --paper: #f6efe2; --ink: #3b3024; --faint: #b3a690;
+  --sel: rgba(120, 90, 40, 0.18); --soft: rgba(120, 90, 40, 0.07); --cursor: rgba(59, 48, 36, 0.35);
+  --k: #8a4b7a; --s: #5f7a2e; --c: #a8997f; --n: #b0562a;
+  --d: #2f6a8a; --t: #8f6a10; --m: #a63d3d;
+}
+:root[data-palette="newsprint"] {
+  color-scheme: light;
+  --paper: #ebebe8; --ink: #1e1e1e; --faint: #9a9a96;
+  --sel: rgba(0, 0, 0, 0.11); --soft: rgba(0, 0, 0, 0.045); --cursor: rgba(0, 0, 0, 0.32);
+  --k: #5b4a8a; --s: #3d6b4f; --c: #96968f; --n: #9a5a2a;
+  --d: #2d5a86; --t: #7a6420; --m: #9b3b3b;
+}
+:root[data-palette="mist"] {
+  color-scheme: light;
+  --paper: #eef2f5; --ink: #1d2a35; --faint: #9aa8b4;
+  --sel: rgba(40, 90, 140, 0.15); --soft: rgba(40, 90, 140, 0.055); --cursor: rgba(29, 42, 53, 0.32);
+  --k: #6a4fa3; --s: #2c7a5e; --c: #93a1ad; --n: #b3612b;
+  --d: #1f63a8; --t: #866a12; --m: #b0424a;
+}
+:root[data-palette="graphite"] {
+  color-scheme: dark;
+  --paper: #1e1f21; --ink: #d8d8d6; --faint: #5e6064;
+  --sel: rgba(255, 255, 255, 0.13); --soft: rgba(255, 255, 255, 0.055); --cursor: rgba(216, 216, 214, 0.40);
+  --k: #c3a0e6; --s: #a9cf94; --c: #6c6f74; --n: #e8a37a;
+  --d: #8fb6f2; --t: #dfc07c; --m: #eb8a8a;
+}
+:root[data-palette="midnight"] {
+  color-scheme: dark;
+  --paper: #0f1724; --ink: #d6dde8; --faint: #4f5d72;
+  --sel: rgba(140, 180, 255, 0.18); --soft: rgba(140, 180, 255, 0.06); --cursor: rgba(214, 221, 232, 0.45);
+  --k: #c49cf0; --s: #9fd8b0; --c: #5d6b80; --n: #f2ad7e;
+  --d: #84b8ff; --t: #e8cd85; --m: #f28c96;
+}
+:root[data-palette="forest"] {
+  color-scheme: dark;
+  --paper: #141a16; --ink: #d9e2d6; --faint: #56625a;
+  --sel: rgba(160, 220, 170, 0.15); --soft: rgba(160, 220, 170, 0.055); --cursor: rgba(217, 226, 214, 0.42);
+  --k: #d3a6e0; --s: #b5d98c; --c: #67746b; --n: #e9b07b;
+  --d: #8cc6d9; --t: #e2cf86; --m: #ee9286;
+}

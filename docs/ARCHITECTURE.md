@@ -10,10 +10,10 @@ web/                         portable — identical on every host
   index.html                 editor page
   preview.html               standalone markdown preview page
   menu.json                  menus + shortcuts for every host
-  css/theme.css              black/white palettes (data-theme on <html>)
+  css/theme.css              colour themes (data-theme / data-palette on <html>)
   css/editor.css, preview.css
   js/bridge.js               ONLY place that knows how to reach the host
-  js/theme.js                'theme' setting -> data-theme
+  js/theme.js                'theme' -> data-theme; lightTheme / darkTheme -> data-palette
   js/core.js                 Paper runtime: events, settings, commands, dirty state
   js/keymap.js               shortcuts on every host: menu.json defaults + init.js maps, dispatch, labels
   js/files.js                load/save, :w :q :e ...
@@ -138,7 +138,8 @@ page (see below), and `keymap` only updates the F10 menu's labels.
   dispatches them itself (`js/keymap.js`, with the user's init.js), and
   `linux/keys.js`, injected into every page, does the same for pages without
   that keymap (the preview). Both decide per key
-  press — vim in normal / visual mode keeps ^A ^F ^B, the palette and other
+  press — vim keeps ^A ^F ^B in normal / visual mode and ^W ^U ^T ^D in insert
+  mode (the editor page only), the palette and other
   text fields keep ^A ^N ^P ^J ^K ^Z ^Y, cut / copy / paste stay native.
   Everything else runs `Paper.command(name)`, or posts
   `{ type: 'menu', command }` for shell commands. ⌃⌘F is F11; F10 shows the

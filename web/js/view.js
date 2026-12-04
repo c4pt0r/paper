@@ -56,6 +56,12 @@
       case 'theme':
         Theme.set(value);
         break;
+      case 'lightTheme':
+        Theme.setPalette('light', value);
+        break;
+      case 'darkTheme':
+        Theme.setPalette('dark', value);
+        break;
       case 'vim':
         applyVim(value);
         break;
@@ -100,13 +106,35 @@
   const S = Paper.settings;
 
   Paper.define('theme', {
-    title: 'Theme', group: 'Settings', keys: 'toggleTheme',
+    title: 'Appearance', group: 'Settings', keys: 'toggleTheme',
     state: () => S.theme === 'system' ? 'system (' + (Theme.isDark() ? 'dark' : 'light') + ')' : S.theme,
     choices: () => [
       choice('theme', 'system', 'Follow System'),
-      choice('theme', 'light', 'Black on White'),
-      choice('theme', 'dark', 'White on Black'),
+      choice('theme', 'light', 'Light'),
+      choice('theme', 'dark', 'Dark'),
     ],
+  });
+  // ⌘P → Color Theme…: every light and dark colour theme; moving the selection
+  // previews it, Esc reverts. Choosing one of the other mode switches to it.
+  const paletteKey = (kind) => kind + 'Theme';
+  Paper.define('colorTheme', {
+    title: 'Color Theme', group: 'Settings',
+    state: () => {
+      const kind = Theme.isDark() ? 'dark' : 'light';
+      return Theme.palettes[kind][Theme.palette(kind)];
+    },
+    choices: () => ['light', 'dark'].flatMap((kind) =>
+      Object.entries(Theme.palettes[kind]).map(([name, title]) => ({
+        title, note: kind + (name === Theme.defaultPalette(kind) ? ', default' : ''),
+        current: (Theme.isDark() ? 'dark' : 'light') === kind && Theme.palette(kind) === name,
+        preview: () => Theme.preview(kind, name),
+        run: () => {
+          Theme.preview(null);
+          Paper.set(paletteKey(kind), name);
+          if ((Theme.isDark() ? 'dark' : 'light') !== kind) Paper.set('theme', kind);
+        },
+      }))),
+    revert: () => Theme.preview(null),
   });
   // ⌘P → Font…: installed fonts (from the host), monospaced first, each label
   // drawn in its own font; moving the selection previews it, Esc reverts.

@@ -21,6 +21,8 @@
 // paper.set('fontFamily', 'JetBrains Mono');
 // paper.set('textWidth', 'center');    // or 'fill'
 // paper.set('theme', 'system');        // 'light' | 'dark' | 'system'
+// paper.set('lightTheme', 'sepia');    // white | sepia | newsprint | mist
+// paper.set('darkTheme', 'midnight');   // black | graphite | midnight | forest
 // paper.set('lineNumbers', false);
 // paper.set('syntax', false);
 

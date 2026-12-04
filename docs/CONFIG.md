@@ -18,6 +18,7 @@ and the rest of the file is skipped; **Edit Config** then shows `error`.
 // settings: the same keys as settings.json
 paper.set('fontSize', 16);
 paper.set('theme', 'dark');
+paper.set('darkTheme', 'midnight');   // the colour theme used in dark mode
 
 // shortcuts: "mod" is ⌘ on macOS, Ctrl on Linux
 paper.map('mod+k', 'palette');
@@ -42,7 +43,7 @@ paper.map('mod+shift+;', 'insertDate');
 
 | | |
 |---|---|
-| `paper.set(key, value)` | A setting: `vim`, `fontSize`, `fontFamily`, `textWidth` (`center` / `fill`), `lineNumbers`, `syntax`, `theme` (`system` / `light` / `dark`). |
+| `paper.set(key, value)` | A setting: `vim`, `fontSize`, `fontFamily`, `textWidth` (`center` / `fill`), `lineNumbers`, `syntax`, `theme` (`system` / `light` / `dark`), `lightTheme` (`white` / `sepia` / `newsprint` / `mist`), `darkTheme` (`black` / `graphite` / `midnight` / `forest`). |
 | `paper.get(key)` | Its current value. |
 | `paper.map(keys, command)` | Bind a shortcut to a command name or a function. |
 | `paper.unmap(keys)` | Remove a binding, a default one included. |
@@ -82,8 +83,10 @@ lists them all.
 - **Settings** set here are also stored in `settings.json`, like a change made
   from the palette; `init.js` runs again at every start, so it wins. Change a
   setting from the palette and it stays until the next start.
-- **Explicit maps win.** Without a map, vim in normal mode keeps Ctrl+A / F / B
-  on Linux; with `paper.map('ctrl+b', …)` the map gets it.
+- **Explicit maps win.** Without a map, vim keeps some Ctrl keys on Linux:
+  Ctrl+A / F / B in normal mode, and Ctrl+W / U / T / D in insert mode (so
+  Ctrl+W deletes a word there instead of closing the window); with
+  `paper.map('ctrl+b', …)` the map gets it.
 - **The preview window** keeps the default shortcuts.
 - The file is code run in the editor page, like a plugin you installed
   yourself: Paper never writes or downloads it.

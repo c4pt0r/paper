@@ -7,6 +7,8 @@
   const setting = (key, value) => {
     if (key === 'fontSize') document.documentElement.style.setProperty('--fs', value + 'px');
     else if (key === 'theme') Theme.set(value);
+    else if (key === 'lightTheme') Theme.setPalette('light', value);
+    else if (key === 'darkTheme') Theme.setPalette('dark', value);
   };
 
   window.preview = {

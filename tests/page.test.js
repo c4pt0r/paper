@@ -38,15 +38,15 @@
   ok(pal.hidden && Paper.settings.lineNumbers === true, 'Enter toggles line numbers on, closes');
   ok(posts.some((m) => m.type === 'setting' && m.key === 'lineNumbers' && m.value === true), 'setting posted to host');
 
-  // choices level: theme
-  Paper.command('palette'); type('theme'); key('Enter');
-  ok(!pal.hidden && rows().length === 3, 'Theme opens 3 choices');
+  // choices level: appearance (the theme setting)
+  Paper.command('palette'); type('appearance'); key('Enter');
+  ok(!pal.hidden && rows().length === 3, 'Appearance opens 3 choices');
   ok(rows()[0].querySelector('.mark').textContent === '●', 'current choice marked');
   key('ArrowDown');
-  ok(label(pal.querySelector('.row.sel')) === 'Black on White', 'ArrowDown moves inside a choices level');
+  ok(label(pal.querySelector('.row.sel')) === 'Light', 'ArrowDown moves inside a choices level');
   key('ArrowDown'); key('ArrowUp');
-  ok(label(pal.querySelector('.row.sel')) === 'Black on White', 'ArrowUp moves back');
-  type('white on'); key('Enter');
+  ok(label(pal.querySelector('.row.sel')) === 'Light', 'ArrowUp moves back');
+  type('dark'); key('Enter');
   ok(Paper.settings.theme === 'dark' && document.documentElement.dataset.theme === 'dark', 'theme -> dark applied');
 
   // menu "theme" command (choices-only) opens level directly; Esc goes back, Esc closes
@@ -54,6 +54,36 @@
   ok(!pal.hidden && rows().length === 3, 'choices-only command opens its list');
   key('Escape'); ok(!pal.hidden && rows().length >= 15, 'Esc in level -> back to top');
   key('Escape'); ok(pal.hidden, 'Esc at top closes');
+
+  // colour themes: lightTheme / darkTheme -> data-palette for the mode in effect
+  {
+    const root = document.documentElement;
+    const bg = () => getComputedStyle(document.body).backgroundColor;
+    ok(Paper.settings.theme === 'dark' && !root.dataset.palette && bg() === 'rgb(0, 0, 0)', 'default dark: Black, no palette');
+    Paper.command('palette'); type('color theme'); key('Enter');
+    ok(!pal.hidden && rows().length === 8, 'Color Theme lists 8 themes (got ' + rows().length + ')');
+    ok(label(pal.querySelector('.row.sel')) === 'Black', 'starts on the current one');
+    type('midnight');
+    ok(root.dataset.palette === 'midnight' && bg() === 'rgb(15, 23, 36)', 'moving onto Midnight previews it (' + bg() + ')');
+    key('Escape');
+    ok(!root.dataset.palette && Paper.settings.darkTheme === 'black', 'Esc reverts the preview');
+    key('Escape');
+    Paper.command('colorTheme'); type('midnight'); key('Enter');
+    ok(pal.hidden && Paper.settings.darkTheme === 'midnight' && root.dataset.palette === 'midnight', 'choose Midnight');
+    ok(posts.some((m) => m.type === 'setting' && m.key === 'darkTheme' && m.value === 'midnight'), 'darkTheme posted to host');
+    Paper.command('colorTheme'); type('sepia');
+    ok(root.dataset.theme === 'light' && root.dataset.palette === 'sepia', 'previewing a light theme from dark mode shows it light');
+    key('Enter');
+    ok(Paper.settings.lightTheme === 'sepia' && Paper.settings.theme === 'light' && root.dataset.palette === 'sepia',
+      'choosing a light theme in dark mode switches to light');
+    Paper.command('toggleTheme');
+    ok(root.dataset.theme === 'dark' && root.dataset.palette === 'midnight', 'toggle -> dark keeps its own theme');
+    Paper.command('toggleTheme');
+    ok(root.dataset.palette === 'sepia', 'and back to sepia');
+    Paper.set('lightTheme', 'nosuch');
+    ok(!root.dataset.palette && root.dataset.theme === 'light', 'unknown theme name -> the default');
+    Paper.set('lightTheme', 'white'); Paper.set('darkTheme', 'black'); Paper.set('theme', 'dark');
+  }
 
   // font size
   Paper.command('palette'); type('font size'); key('Enter'); type('20'); key('Enter');
@@ -472,8 +502,8 @@
   let threw = ''; try { K.normalize('hyper+x'); } catch (e) { threw = e.message; }
   ok(threw.includes('unknown modifier'), 'bad modifier rejected');
 
-  K.setDefaults({ 'ctrl+b': 'sidebar', 'ctrl+shift+l': 'lineNumbers', 'ctrl+q': 'quit', 'ctrl+c': 'copy' },
-                { lineNumbers: 'Ctrl+Shift+L', quit: 'Ctrl+Q' }, ['quit']);
+  K.setDefaults({ 'ctrl+b': 'sidebar', 'ctrl+shift+l': 'lineNumbers', 'ctrl+q': 'quit', 'ctrl+c': 'copy', 'ctrl+w': 'close' },
+                { lineNumbers: 'Ctrl+Shift+L', quit: 'Ctrl+Q' }, ['quit', 'close']);
   const press = (k, o = {}) => {
     const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...o });
     Paper.cm.getInputField().dispatchEvent(ev);
@@ -487,6 +517,23 @@
   ok(posts.some((m) => m.type === 'menu' && m.command === 'quit'), 'native command posted to the host');
   ok(!press('c', { ctrlKey: true }), 'copy on its default key stays native');
   ok(!press('b', { ctrlKey: true }), 'vim normal mode keeps ^B');
+  // vim insert mode keeps ^W (delete word); normal mode: Paper's close
+  {
+    const text0 = Paper.cm.getValue();
+    Paper.cm.setValue('one two'); Paper.cm.setCursor({ line: 0, ch: 7 });
+    CodeMirror.Vim.handleKey(Paper.cm, 'a');
+    ok(Paper.inputMode() === 'insert', 'vim insert mode');
+    posts.length = 0;
+    const ev = new KeyboardEvent('keydown', { key: 'w', ctrlKey: true, bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'keyCode', { get: () => 87 });
+    Paper.cm.getInputField().dispatchEvent(ev);
+    ok(!posts.some((m) => m.command === 'close'), 'insert mode: ^W does not close the window');
+    ok(Paper.cm.getValue() === 'one ', 'insert mode: ^W deletes the word before the cursor (got ' + JSON.stringify(Paper.cm.getValue()) + ')');
+    CodeMirror.Vim.handleKey(Paper.cm, '<Esc>');
+    posts.length = 0;
+    ok(press('w', { ctrlKey: true }) && posts.some((m) => m.type === 'menu' && m.command === 'close'), 'normal mode: ^W closes');
+    Paper.cm.setValue(text0);
+  }
 
   posts.length = 0;
   window.__f5 = 0; window.__hello = false; window.__hi = false;

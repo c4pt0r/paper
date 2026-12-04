@@ -32,7 +32,8 @@
     file: { path: '', name: '', dir: '' },
 
     /** Setting keys and defaults. The page owns these; the host only stores them. */
-    defaults: { vim: true, fontSize: 15, fontFamily: '', textWidth: 'center', lineNumbers: false, syntax: false, theme: 'system' },
+    defaults: { vim: true, fontSize: 15, fontFamily: '', textWidth: 'center', lineNumbers: false, syntax: false, theme: 'system',
+      lightTheme: 'white', darkTheme: 'black' },
     settings: {},
 
     on(event, fn) { (handlers[event] = handlers[event] || []).push(fn); },

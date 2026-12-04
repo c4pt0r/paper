@@ -11,7 +11,8 @@ toolbars, all from ⌘P (2.5× speed):
 ![Demo: select a poem, Ask AI for an introduction, translate it to Chinese, save](docs/demo.gif)
 
 - **Blank paper**: no toolbars, one centred column (or fill the window),
-  black-on-white / white-on-black, any installed font.
+  black-on-white / white-on-black or one of six colour themes (Sepia,
+  Newsprint, Mist, Graphite, Midnight, Forest), any installed font.
 - **Vim** (CodeMirror 5's vim keymap), switchable off; the input method
   switches to ASCII in normal mode.
 - **⌘P command palette** (Ctrl+P on Linux): every command and setting in one fuzzy list.

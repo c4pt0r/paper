@@ -55,7 +55,7 @@
         "checked": { "setting": "syntax", "value": true, "default": false } },
       { "title": "Line Numbers", "command": "lineNumbers", "key": "l", "mods": ["cmd", "shift"],
         "checked": { "setting": "lineNumbers", "value": true, "default": false } },
-      { "title": "Toggle Black / White", "command": "toggleTheme", "key": "d", "mods": ["cmd", "shift"] }
+      { "title": "Toggle Light / Dark", "command": "toggleTheme", "key": "d", "mods": ["cmd", "shift"] }
     ]},
     { "title": "Window", "items": [
       { "title": "Minimize", "command": "minimize", "key": "m" },

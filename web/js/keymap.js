@@ -19,8 +19,11 @@
     'pageup', 'pagedown', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
   // run by the host's editing commands, not the page; left alone on their default keys
   const EDITING = new Set(['cut', 'copy', 'paste']);
-  // vim (normal / visual) keeps these unless the user maps them explicitly
+  // vim keeps these unless the user maps them explicitly: in normal / visual
+  // mode ^A ^F ^B; in insert mode its editing keys (^W delete word, ^U delete
+  // to line start, ^T / ^D indent), even where Paper has a default (^W close)
   const VIM = new Set(['ctrl+a', 'ctrl+f', 'ctrl+b']);
+  const VIM_INSERT = new Set(['ctrl+w', 'ctrl+u', 'ctrl+t', 'ctrl+d']);
   // text fields (the palette, find) keep these: editing and list navigation
   const FIELD = new Set(['ctrl+a', 'ctrl+n', 'ctrl+p', 'ctrl+j', 'ctrl+k', 'ctrl+z', 'ctrl+shift+z', 'ctrl+y']);
 
@@ -200,7 +203,10 @@
       const editor = el && el.tagName === 'TEXTAREA' && el.closest('.CodeMirror');
       const field = !editor && el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
       if (field && FIELD.has(c)) return false;
-      if (!mine && editor && Paper.settings.vim && Paper.inputMode() !== 'insert' && VIM.has(c)) return false;
+      if (!mine && editor && Paper.settings.vim) {
+        const insert = Paper.inputMode() === 'insert';
+        if ((insert ? VIM_INSERT : VIM).has(c)) return false;
+      }
 
       e.preventDefault();
       e.stopImmediatePropagation();
