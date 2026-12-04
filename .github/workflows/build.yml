@@ -116,6 +116,10 @@ jobs:
         run: tests/run.sh
 
       - name: Page tests (WebKitGTK)
+        # Ubuntu 24.04 runners block the unprivileged user namespaces WebKit's
+        # bubblewrap sandbox needs; the runner only loads the local test page.
+        env:
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
         run: xvfb-run -a tests/run.sh --webkit
 
       - name: Package
