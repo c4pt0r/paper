@@ -1,6 +1,12 @@
 #include "app.hpp"
 #include "platform.hpp"
 
+static std::string str(const json& m, const char* k) {
+    return m.contains(k) && m[k].is_string() ? m[k].get<std::string>() : "";
+}
+static bool flag(const json& m, const char* k) { return m.contains(k) && m[k].is_boolean() && m[k].get<bool>(); }
+static int num(const json& m, const char* k) { return m.contains(k) && m[k].is_number() ? m[k].get<int>() : 0; }
+
 EditorWindow::EditorWindow() {}
 
 void EditorWindow::init() {
@@ -60,6 +66,59 @@ void EditorWindow::open(const fs::path& file) {
     Platform::noteRecent(file);
     if (ready) callJS(web, "paper.load", {text, file.string()});
     else pendingText = text;
+    checkSwap(file, text);
+}
+
+// ---- swap files -----------------------------------------------------------------
+
+void EditorWindow::writeSwap(const json& m) {
+    if (!url && untitledId.empty()) untitledId = Swap::newUntitledId();
+    fs::path want = url ? Swap::forFile(*url) : Swap::forUntitled(untitledId);
+    if (!swapPath || swapWant != want) {   // first write, or the file got a (new) name
+        if (swapPath) Swap::remove(*swapPath);
+        // another one there (another Paper, or one not recovered): leave it, use want.1, want.2 ...
+        fs::path p = want;
+        std::error_code ec;
+        for (int i = 1; fs::exists(p, ec) && i < 100; i++) p = want.string() + "." + std::to_string(i);
+        swapPath = p;
+        swapWant = want;
+    }
+    json cursor = m.contains("cursor") ? m["cursor"] : json::object();
+    Swap::write(*swapPath, {{"version", 1}, {"path", url ? url->string() : ""}, {"text", str(m, "text")},
+                            {"cursor", cursor}, {"pid", getpid()}, {"time", g_get_real_time() / 1000}});
+}
+
+void EditorWindow::clearSwap() {
+    if (swapPath) Swap::remove(*swapPath);
+    swapPath.reset();
+    swapWant.clear();
+}
+
+/// The page recovered from `swap`: it is this window's own from now on.
+void EditorWindow::adoptSwap(const fs::path& swap) {
+    if (!Swap::inDirectory(swap)) return;
+    if (swapPath && *swapPath != swap) Swap::remove(*swapPath);
+    if (!url) untitledId = Swap::untitledId(swap);
+    swapPath = swap;
+    swapWant = url ? Swap::forFile(*url) : Swap::forUntitled(untitledId);
+}
+
+void EditorWindow::checkSwap(const fs::path& file, const std::string& text) {
+    fs::path swap = Swap::forFile(file);
+    auto data = Swap::read(swap);
+    if (!data) return;
+    bool inUse = Swap::ownerRunning(*data);
+    if (!inUse && (*data)["text"].get<std::string>() == text) { Swap::remove(swap); return; }   // nothing lost
+    offerSwap(swap, *data, inUse);
+}
+
+void EditorWindow::offerSwap(const fs::path& swap, const json& data, bool inUse) {
+    swapOffered = true;
+    json info = {{"swap", swap.string()}, {"path", data.value("path", "")}, {"text", data["text"]},
+                 {"cursor", data.contains("cursor") ? data["cursor"] : json::object()},
+                 {"time", data.value("time", (int64_t)0)}, {"pid", data.value("pid", 0)}, {"inUse", inUse}};
+    if (ready) callJS(web, "paper.swapFound", {info});
+    else pendingSwap = info;
 }
 
 void EditorWindow::setFolder(const fs::path& dir) {
@@ -130,11 +189,6 @@ void EditorWindow::save(const std::string& text, const std::optional<fs::path>& 
 
 // ---- page -> host ---------------------------------------------------------------
 
-static std::string str(const json& m, const char* k) {
-    return m.contains(k) && m[k].is_string() ? m[k].get<std::string>() : "";
-}
-static bool flag(const json& m, const char* k) { return m.contains(k) && m[k].is_boolean() && m[k].get<bool>(); }
-static int num(const json& m, const char* k) { return m.contains(k) && m[k].is_number() ? m[k].get<int>() : 0; }
 
 void EditorWindow::message(const json& m) {
     std::string type = m["type"];
@@ -155,6 +209,7 @@ void EditorWindow::message(const json& m) {
                                     {"config", Config::load()}}});
         if (folder) callJS(web, "paper.setFolder", {folder->string()});
         if (pendingText && url) { callJS(web, "paper.load", {*pendingText, url->string()}); pendingText.reset(); }
+        if (pendingSwap) { callJS(web, "paper.swapFound", {*pendingSwap}); pendingSwap.reset(); }
     } else if (type == "mode") {
         if (gtk_window_is_active(window)) Platform::vimModeChanged(str(m, "mode"));
     } else if (type == "dirty") {
@@ -167,6 +222,14 @@ void EditorWindow::message(const json& m) {
     } else if (type == "quit") {
         isDirty = false;
         forceClose();
+    } else if (type == "swap") {   // js/swap.js: the unsaved text
+        writeSwap(m);
+    } else if (type == "swapClear") {
+        clearSwap();
+    } else if (type == "swapAdopt") {
+        adoptSwap(fs::path(str(m, "path")));
+    } else if (type == "swapDelete") {
+        Swap::remove(fs::path(str(m, "path")));
     } else if (type == "print") {   // js/print.js has laid the document out for print media
         print(flag(m, "preview"));
     } else if (type == "everyWindow") {   // :wa :wqa :xa :qa!: a page command in each editor window
@@ -427,6 +490,7 @@ gboolean EditorWindow::onCloseRequest(GtkWindow*, gpointer d) {
     }
     self->watch({});
     self->closePreview();
+    self->clearSwap();   // closed on purpose: nothing to recover
     detachBridge(self->web);
     g_signal_handlers_disconnect_by_data(self->window, self);
     // the window goes away with this handler's FALSE; drop our object after

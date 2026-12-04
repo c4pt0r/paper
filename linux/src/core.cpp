@@ -3,6 +3,9 @@
 #include <gio/gio.h>
 #include <glib.h>
 #include <sys/stat.h>
+#include <signal.h>
+#include <cerrno>
+#include <cstdio>
 #include <unistd.h>
 
 #include <algorithm>
@@ -513,4 +516,88 @@ std::pair<std::vector<std::string>, bool> Workspace::allFiles(const fs::path& ro
     }
     std::sort(files.begin(), files.end(), naturalLess);
     return {files, truncated};
+}
+
+// ---- swap files -----------------------------------------------------------------
+
+fs::path Swap::directory() { return Plugins::home() / "swap"; }
+
+fs::path Swap::forFile(const fs::path& file) {
+    // like nvim: the path with '/' as '%' ('%' doubled); a long one keeps its end + a hash
+    std::string out;
+    for (char c : standardized(file).string()) {
+        if (c == '%') out += "%%";
+        else if (c == '/') out += '%';
+        else out += c;
+    }
+    if (out.size() > 200) {
+        uint64_t hash = 1469598103934665603ull;   // FNV-1a: stable across runs (as on macOS)
+        for (unsigned char c : out) hash = (hash ^ c) * 1099511628211ull;
+        char h[17];
+        snprintf(h, sizeof h, "%016llx", (unsigned long long)hash);
+        out = out.substr(out.size() - 150) + "-" + h;
+    }
+    return directory() / (out + ".swp");
+}
+
+fs::path Swap::forUntitled(const std::string& id) { return directory() / ("untitled-" + id + ".swp"); }
+
+std::string Swap::newUntitledId() {
+    static int seq = 0;
+    return std::to_string(getpid()) + "-" + std::to_string(g_get_real_time() / 1000) + "-" + std::to_string(++seq);
+}
+
+std::string Swap::untitledId(const fs::path& swap) {
+    std::string n = swap.filename().string();
+    const std::string pre = "untitled-", suf = ".swp";
+    if (n.size() <= pre.size() + suf.size() || n.rfind(pre, 0) != 0 || n.substr(n.size() - suf.size()) != suf) return "";
+    return n.substr(pre.size(), n.size() - pre.size() - suf.size());
+}
+
+bool Swap::inDirectory(const fs::path& p) {
+    return standardized(p).parent_path() == standardized(directory());
+}
+
+std::optional<json> Swap::read(const fs::path& swap) {
+    auto j = readJSON(swap);
+    if (!j || !j->is_object() || !(*j).contains("text") || !(*j)["text"].is_string()) return std::nullopt;
+    return j;
+}
+
+void Swap::write(const fs::path& swap, const json& data) {
+    std::error_code ec;
+    fs::create_directories(directory(), ec);
+    std::string s = data.dump();
+    GError* err = nullptr;
+    if (!g_file_set_contents_full(swap.c_str(), s.data(), s.size(), G_FILE_SET_CONTENTS_CONSISTENT, 0600, &err)) {
+        debugLog(std::string("swap write failed: ") + (err ? err->message : ""));
+        g_clear_error(&err);
+    }
+}
+
+void Swap::remove(const fs::path& swap) {
+    std::error_code ec;
+    if (inDirectory(swap)) fs::remove(swap, ec);
+}
+
+bool Swap::ownerRunning(const json& data) {
+    int pid = data.contains("pid") && data["pid"].is_number_integer() ? data["pid"].get<int>() : 0;
+    if (pid <= 0 || pid == getpid()) return false;
+    if (kill(pid, 0) != 0 && errno != EPERM) return false;
+    // a reused pid is some other program: only a Paper counts
+    std::error_code ec;
+    fs::path exe = fs::read_symlink("/proc/" + std::to_string(pid) + "/exe", ec);
+    return ec || exe.filename().string().find("paper") != std::string::npos;
+}
+
+std::vector<fs::path> Swap::strayUntitled() {
+    std::vector<fs::path> out;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(directory(), ec)) {
+        if (untitledId(e.path()).empty()) continue;
+        auto d = read(e.path());
+        if (d && !ownerRunning(*d)) out.push_back(e.path());
+    }
+    std::sort(out.begin(), out.end());
+    return out;
 }

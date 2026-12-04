@@ -695,6 +695,81 @@
     paper.load(text0, path0 || '/tmp/x/a.txt');
   }
 
+  // ---- swap files (js/swap.js) -----------------------------------------------------------
+  {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const V = CodeMirror.Vim;
+    const text0 = Paper.cm.getValue(), path0 = Paper.file.path;
+    const of = (t) => posts.filter((m) => m.type === t);
+    paper.load('saved text', '/tmp/x/sw.txt');
+    V.handleKey(Paper.cm, '<Esc>');
+    posts.length = 0;
+    Paper.cm.replaceRange('!', { line: 0, ch: 10 }, null, '+input');
+    await sleep(500);
+    ok(of('swap').length === 0, 'swap: not on every keystroke');
+    await sleep(700);
+    ok(of('swap').length === 1 && of('swap')[0].text === 'saved text!' && of('swap')[0].cursor.line === 0,
+      'swap: the unsaved text and cursor a moment after the edit');
+    posts.length = 0;
+    paper.saved('/tmp/x/sw.txt');
+    ok(of('swapClear').length === 1, 'saved -> swap removed');
+    // window loses focus: written at once
+    window.dispatchEvent(new Event('focus'));
+    Paper.cm.replaceRange('?', { line: 0, ch: 0 }, null, '+input');
+    posts.length = 0;
+    window.dispatchEvent(new Event('blur'));
+    ok(of('swap').length === 1, 'FocusLost -> swap written now');
+    window.dispatchEvent(new Event('focus'));
+    // :set noswapfile
+    posts.length = 0;
+    V.handleEx(Paper.cm, 'set noswapfile');
+    ok(Paper.settings.swapfile === false && of('swapClear').length === 1, ':set noswapfile -> removed');
+    posts.length = 0;
+    Paper.cm.replaceRange('x', { line: 0, ch: 0 }, null, '+input');
+    await sleep(1200);
+    ok(of('swap').length === 0, 'noswapfile: nothing written');
+    V.handleEx(Paper.cm, 'set swapfile');
+    ok(Paper.settings.swapfile === true && of('swap').length === 1 && of('setting').length === 1, ':set swapfile -> written again, setting stored once (' + JSON.stringify(posts.map((m) => m.type)) + ')');
+    // recovery: the host found one for the file just opened
+    paper.load('on disk', '/tmp/x/rec.txt');
+    paper.swapFound({ swap: '/h/.paper/swap/%tmp%x%rec.txt.swp', path: '/tmp/x/rec.txt', text: 'on disk\nunsaved',
+      cursor: { line: 1, ch: 3 }, time: Date.now() - 60000, pid: 4242, inUse: false });
+    ok(!pal.hidden && rows().length === 3 && /Unsaved changes to rec\.txt/.test(pal.querySelector('input').placeholder),
+      'swapFound -> the palette asks (recover / delete / later)');
+    posts.length = 0;
+    key('Enter');
+    ok(Paper.cm.getValue() === 'on disk\nunsaved' && Paper.isDirty() && Paper.cm.getCursor().line === 1, 'Recover: the unsaved text, dirty, cursor back');
+    ok(of('swapAdopt').length === 1 && of('swapAdopt')[0].path.endsWith('rec.txt.swp'), 'Recover: the window adopts the swap file');
+    V.handleKey(Paper.cm, '<Esc>'); V.handleKey(Paper.cm, 'u');
+    ok(Paper.cm.getValue() === 'on disk', 'u undoes the recovery');
+    paper.saved('/tmp/x/rec.txt');
+    // delete
+    paper.load('a', '/tmp/x/d.txt');
+    paper.swapFound({ swap: '/h/.paper/swap/%tmp%x%d.txt.swp', path: '/tmp/x/d.txt', text: 'b', cursor: {}, time: 0, pid: 1, inUse: false });
+    posts.length = 0;
+    key('ArrowDown'); key('Enter');
+    ok(Paper.cm.getValue() === 'a' && of('swapDelete').length === 1 && of('swapDelete')[0].path.endsWith('d.txt.swp'), 'Delete: the swap file goes, the text stays');
+    ok(!Paper.info.recoverSwap.when(), 'nothing pending after a choice');
+    // decide later: stays in the palette
+    paper.swapFound({ swap: '/h/.paper/swap/%tmp%x%d.txt.swp', path: '/tmp/x/d.txt', text: 'b', cursor: {}, time: 0, pid: 1, inUse: false });
+    key('ArrowDown'); key('ArrowDown'); key('Enter');
+    ok(pal.hidden && Paper.info.recoverSwap.when(), 'Decide later: still offered');
+    Paper.command('palette'); type('recover swap');
+    ok(rows().some((r) => label(r).startsWith('Recover from Swap File')), 'listed in the palette (' + rows().map(label).join(' | ') + ')');
+    key('Escape');
+    // opening another file drops the offer
+    paper.load('other', '/tmp/x/o.txt');
+    ok(!Paper.info.recoverSwap.when(), 'another file: the offer is dropped');
+    // in use by another Paper
+    paper.swapFound({ swap: '/h/.paper/swap/%tmp%x%o.txt.swp', path: '/tmp/x/o.txt', text: 'zzz', cursor: {}, time: 0, pid: 777, inUse: true });
+    ok(!pal.hidden && rows().length === 2 && /another Paper \(process 777\)/.test(pal.querySelector('input').placeholder),
+      'in use: warned, edit anyway / close');
+    posts.length = 0;
+    key('Enter');
+    ok(Paper.cm.getValue() === 'other' && of('swapAdopt').length === 0, 'Edit anyway: own text kept, their swap left alone');
+    paper.load(text0, path0 || '/tmp/x/a.txt');
+  }
+
   // ---- printing (js/print.js) ---------------------------------------------------------
   {
     const text0 = Paper.cm.getValue(), path0 = Paper.file.path, syn0 = Paper.settings.syntax;

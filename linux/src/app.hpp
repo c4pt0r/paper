@@ -39,6 +39,8 @@ public:
     void runMenuCommand(const std::string& name, GtkWindow* window);
     void showMenu(GtkWindow* window);
     void quit();
+    /// Once, at launch: a window for each Untitled swap file a crashed Paper left.
+    void recoverUntitled();
 
 private:
     std::optional<MenuSpec> menuSpec;

@@ -94,6 +94,27 @@ struct Plugin {
 
 struct PluginResult { bool ok; std::string output; };
 
+/// Swap files, $PAPER_HOME/swap: a window's unsaved text (written by the page a
+/// moment after edits, removed once saved or closed), to recover after a crash.
+/// One per file, named after its path (/a/b.txt -> %a%b.txt.swp), or
+/// untitled-<id>.swp. JSON: { version, path, text, cursor, pid, time }.
+namespace Swap {
+fs::path directory();
+fs::path forFile(const fs::path& file);
+fs::path forUntitled(const std::string& id);
+std::string newUntitledId();
+/// The id in an untitled-<id>.swp name, or "".
+std::string untitledId(const fs::path& swap);
+bool inDirectory(const fs::path& p);
+std::optional<json> read(const fs::path& swap);
+void write(const fs::path& swap, const json& data);
+void remove(const fs::path& swap);
+/// Written by another Paper process that is still running?
+bool ownerRunning(const json& data);
+/// untitled-*.swp left by Paper processes that are gone (after a crash).
+std::vector<fs::path> strayUntitled();
+}
+
 namespace Plugins {
 fs::path home();       // $PAPER_HOME, default ~/.paper
 fs::path directory();  // home/plugins

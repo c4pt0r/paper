@@ -57,11 +57,24 @@ public:
     void reloadConfig(const json& config);
     /// Ask to save if dirty, else close.
     void requestClose();
+    /// Offer the page a swap file to recover (js/swap.js), now or once it is ready.
+    void offerSwap(const fs::path& swap, const json& data, bool inUse);
+    bool hasSwapOffer() const { return swapOffered; }
 
 private:
     bool ready = false;
     bool closing = false;
     std::optional<std::string> pendingText;
+    // swap file (core.hpp Swap): the one this window writes, and what it was named for
+    std::optional<fs::path> swapPath;
+    fs::path swapWant;
+    std::string untitledId;
+    std::optional<json> pendingSwap;
+    bool swapOffered = false;
+    void writeSwap(const json& m);
+    void clearSwap();
+    void adoptSwap(const fs::path& swap);
+    void checkSwap(const fs::path& file, const std::string& text);
     /// Directories the sidebar shows (`watchDirs`), watched for added / removed entries.
     std::map<std::string, GFileMonitor*> monitors;
     std::vector<std::string> changedDirs;

@@ -56,7 +56,7 @@
   CodeMirror.Vim.defineOption('autosave', 'off', 'string', ['as'], (value) => {
     if (value === undefined) return mode();
     if (!MODES.includes(value)) { Paper.notify(`E474: Invalid argument: autosave=${value} (off, focus or edit)`); return; }
-    Paper.set('autosave', value);
+    if (value !== mode()) Paper.set('autosave', value);   // vim calls this once per scope
   });
 
   const choice = (value, title) => ({ title, current: mode() === value, run: () => Paper.set('autosave', value) });

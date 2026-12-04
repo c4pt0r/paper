@@ -55,11 +55,13 @@ int main(int argc, char** argv) {
         App& app = App::shared();
         if (app.editors.empty()) app.newDocument();
         else gtk_window_present(app.current()->window);
+        app.recoverUntitled();
     }), nullptr);
     g_signal_connect(gtk, "open", G_CALLBACK(+[](GApplication*, GFile** files, gint n, gchar*, gpointer) {
         for (gint i = 0; i < n; i++)
             if (gchar* p = g_file_get_path(files[i])) { App::shared().openFile(p); g_free(p); }
         if (App::shared().editors.empty()) App::shared().newDocument();
+        App::shared().recoverUntitled();
     }), nullptr);
     int status = g_application_run(G_APPLICATION(gtk), argc, argv);
     App::shared().editors.clear();

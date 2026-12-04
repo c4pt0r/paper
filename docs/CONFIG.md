@@ -43,7 +43,7 @@ paper.map('mod+shift+;', 'insertDate');
 
 | | |
 |---|---|
-| `paper.set(key, value)` | A setting: `vim`, `fontSize`, `fontFamily`, `textWidth` (`center` / `fill`), `lineNumbers`, `syntax`, `theme` (`system` / `light` / `dark`), `lightTheme` (`white` / `sepia` / `newsprint` / `mist`), `darkTheme` (`black` / `graphite` / `midnight` / `forest`), `autosave` (`off` / `focus` / `edit`, see below). |
+| `paper.set(key, value)` | A setting: `vim`, `fontSize`, `fontFamily`, `textWidth` (`center` / `fill`), `lineNumbers`, `syntax`, `theme` (`system` / `light` / `dark`), `lightTheme` (`white` / `sepia` / `newsprint` / `mist`), `darkTheme` (`black` / `graphite` / `midnight` / `forest`), `autosave` (`off` / `focus` / `edit`, see below), `swapfile` (`true`, see below). |
 | `paper.get(key)` | Its current value. |
 | `paper.map(keys, command)` | Bind a shortcut to a command name or a function. |
 | `paper.unmap(keys)` | Remove a binding, a default one included. |
@@ -80,8 +80,28 @@ paper.autocmd('BufWritePost', () => paper.notify('saved'));
 ```
 
 Automatic writes are quiet and only for files that have a name (an Untitled
-window never pops up a save dialog by itself). They write the file itself:
-Paper keeps no swap or backup copies.
+window never pops up a save dialog by itself).
+
+### Swap files
+
+Like vim, Paper keeps each window's unsaved text in a swap file, a second
+after you stop editing (and when the window loses focus), so a crash loses
+nothing. They live together in `~/.paper/swap/` (`$PAPER_HOME/swap`), not next
+to your files: `/home/me/notes.md` -> `%home%me%notes.md.swp`, an Untitled
+window `untitled-<id>.swp`. Saving or closing the window removes it.
+
+- Opening a file with a swap file whose text differs (Paper crashed, or was
+  killed): the palette asks — **Recover** the unsaved text (undo with `u`;
+  `:w` to keep it), **Delete** the swap file, or **Decide later** (then
+  *Recover from Swap File* stays in the palette).
+- Untitled windows: at the next launch, each left-over one comes back in a
+  window with the same question.
+- The file open in another running Paper: a warning (vim's E325); editing
+  anyway writes a separate swap file (`.swp.1`).
+- `:set noswapfile` (or `paper.set('swapfile', false)`) turns them off.
+
+Swap files of files you never open again stay in the folder; delete them
+there if you like.
 
 ### Keys
 

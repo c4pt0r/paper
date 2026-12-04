@@ -121,6 +121,20 @@ void App::openFile(const fs::path& raw, const std::optional<fs::path>& folder) {
     gtk_window_present(target->window);
 }
 
+void App::recoverUntitled() {
+    static bool done = false;
+    if (done) return;
+    done = true;
+    for (const auto& swap : Swap::strayUntitled()) {
+        auto data = Swap::read(swap);
+        if (!data) continue;
+        if ((*data)["text"].get<std::string>().empty()) { Swap::remove(swap); continue; }
+        auto cur = current();
+        auto target = cur && cur->isPristine() && !cur->hasSwapOffer() ? cur : newDocument();
+        target->offerSwap(swap, *data, false);
+    }
+}
+
 void App::openFolder(const fs::path& dir) {
     fs::path d = standardized(dir);
     for (auto& e : editors)

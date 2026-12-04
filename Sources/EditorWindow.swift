@@ -14,6 +14,12 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     private(set) var isDirty = false { didSet { window.isDocumentEdited = isDirty } }
     private var ready = false
     private var pendingText: String?
+    // swap file (Swap.swift): the one this window writes, and what it was named for
+    private var swapURL: URL?
+    private var swapWant: URL?
+    private var untitledId = ""
+    private var pendingSwap: [String: Any]?
+    private(set) var swapOffered = false
     /// Directories the sidebar shows (`watchDirs`), watched for added / removed entries.
     private var watchers: [String: DispatchSourceFileSystemObject] = [:]
     private var changedDirs: [String] = []
@@ -102,6 +108,60 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         setURL(fileURL)
         Platform.noteRecent(fileURL)
         if ready { web.call("paper.load", text, fileURL.path) } else { pendingText = text }
+        checkSwap(fileURL, text: text)
+    }
+
+    // MARK: swap files
+
+    private func writeSwap(_ m: PageMessage) {
+        if url == nil && untitledId.isEmpty { untitledId = Swap.newUntitledId() }
+        let want = url.map(Swap.forFile) ?? Swap.forUntitled(untitledId)
+        if swapURL == nil || swapWant != want {   // first write, or the file got a (new) name
+            if let old = swapURL { Swap.remove(old) }
+            // another one there (another Paper, or one not recovered): leave it, use want.1, want.2 ...
+            var p = want
+            var i = 1
+            while FileManager.default.fileExists(atPath: p.path) && i < 100 {
+                p = URL(fileURLWithPath: want.path + ".\(i)"); i += 1
+            }
+            swapURL = p
+            swapWant = want
+        }
+        Swap.write(swapURL!, ["version": 1, "path": url?.path ?? "", "text": m.string("text"),
+                              "cursor": m.body["cursor"] ?? [String: Any](), "pid": Int(getpid()),
+                              "time": Int(Date().timeIntervalSince1970 * 1000)])
+    }
+
+    private func clearSwap() {
+        if let s = swapURL { Swap.remove(s) }
+        swapURL = nil
+        swapWant = nil
+    }
+
+    /// The page recovered from `swap`: it is this window's own from now on.
+    private func adoptSwap(_ swap: URL) {
+        guard Swap.inDirectory(swap) else { return }
+        if let s = swapURL, s != swap { Swap.remove(s) }
+        if url == nil { untitledId = Swap.untitledId(swap) }
+        swapURL = swap
+        swapWant = url.map(Swap.forFile) ?? Swap.forUntitled(untitledId)
+    }
+
+    private func checkSwap(_ file: URL, text: String) {
+        let swap = Swap.forFile(file)
+        guard let data = Swap.read(swap) else { return }
+        let inUse = Swap.ownerRunning(data)
+        if !inUse && data["text"] as? String == text { Swap.remove(swap); return }   // nothing lost
+        offerSwap(swap, data, inUse: inUse)
+    }
+
+    /// Offer the page a swap file to recover (js/swap.js), now or once it is ready.
+    func offerSwap(_ swap: URL, _ data: [String: Any], inUse: Bool) {
+        swapOffered = true
+        let info: [String: Any] = ["swap": swap.path, "path": data["path"] as? String ?? "",
+                                   "text": data["text"] as? String ?? "", "cursor": data["cursor"] ?? [String: Any](),
+                                   "time": data["time"] ?? 0, "pid": data["pid"] ?? 0, "inUse": inUse]
+        if ready { web.call("paper.swapFound", info) } else { pendingSwap = info }
     }
 
     /// Show `dir` in this window's sidebar.
@@ -201,6 +261,7 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
                                     "platform": "mac", "config": Config.load()])
             if let f = folder { web.call("paper.setFolder", f.path) }
             if let t = pendingText, let u = url { pendingText = nil; web.call("paper.load", t, u.path) }
+            if let s = pendingSwap { pendingSwap = nil; web.call("paper.swapFound", s) }
         case "mode":
             if window.isKeyWindow { Platform.vimModeChanged(m.string("mode")) }
         case "dirty":
@@ -212,6 +273,14 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         case "quit":
             isDirty = false
             window.close()
+        case "swap":   // js/swap.js: the unsaved text
+            writeSwap(m)
+        case "swapClear":
+            clearSwap()
+        case "swapAdopt":
+            adoptSwap(URL(fileURLWithPath: m.string("path")))
+        case "swapDelete":
+            Swap.remove(URL(fileURLWithPath: m.string("path")))
         case "print":   // js/print.js has laid the document out for print media
             print(preview: m.bool("preview"))
         case "everyWindow":   // :wa :wqa :xa :qa!: a page command in each editor window
@@ -360,6 +429,7 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     }
 
     func windowWillClose(_ notification: Notification) {
+        clearSwap()   // closed on purpose: nothing to recover
         watch([])
         closePreview()
         detachBridge(web)

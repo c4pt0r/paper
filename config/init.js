@@ -24,6 +24,7 @@
 // paper.set('lightTheme', 'sepia');    // white | sepia | newsprint | mist
 // paper.set('darkTheme', 'midnight');   // black | graphite | midnight | forest
 // paper.set('autosave', 'edit');       // off | focus (window loses focus) | edit (also after edits)
+// paper.set('swapfile', false);        // no swap files in ~/.paper/swap (crash recovery)
 // paper.set('lineNumbers', false);
 // paper.set('syntax', false);
 

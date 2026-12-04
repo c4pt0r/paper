@@ -41,7 +41,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             openFile(URL(fileURLWithPath: (a as NSString).expandingTildeInPath))
         }
         if editors.isEmpty && !openedAtLaunch { newDocument() }
+        recoverUntitled()
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Once, at launch: a window for each Untitled swap file a crashed Paper left.
+    private var recovered = false
+    func recoverUntitled() {
+        guard !recovered else { return }
+        recovered = true
+        for swap in Swap.strayUntitled() {
+            guard let data = Swap.read(swap) else { continue }
+            if (data["text"] as? String ?? "").isEmpty { Swap.remove(swap); continue }
+            let cur = current
+            let target = (cur.map { $0.isPristine && !$0.swapOffered } ?? false) ? cur! : newDocument()
+            target.offerSwap(swap, data, inUse: false)
+        }
     }
 
     func application(_ app: NSApplication, open urls: [URL]) {

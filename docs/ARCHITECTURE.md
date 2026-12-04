@@ -17,6 +17,7 @@ web/                         portable — identical on every host
   js/core.js                 Paper runtime: events, settings, commands, dirty state
   js/keymap.js               shortcuts on every host: menu.json defaults + init.js maps, dispatch, labels
   js/files.js                load/save, :w :q :e ..., :wa :wqa :xa :qa (every window)
+  js/swap.js                 swap files: unsaved text to the host, recovery prompt, 'swapfile'
   js/autosave.js             vim-style events (FocusLost, InsertLeave, TextChanged, ...), 'autosave'
   js/print.js                the document laid out for paper (#print), Print… / Print Preview
   js/view.js                 font size, line numbers, syntax, theme
@@ -100,6 +101,10 @@ Page → host: `Host.post({ type, ... })` (WebKit: `window.webkit.messageHandler
 | `fileOp` | `id, op, path, to` | sidebar file operation, only inside the window's folder: `newFile` / `newFolder` (fails if it exists; creates missing parents), `rename` to `to` (fails if `to` exists), `trash`; `paper.reply(id, true, { path })` (the resulting path) or `paper.reply(id, false, message)`. After a rename, every window editing that file (or a file inside a renamed folder) gets `paper.setPath(newPath)` |
 | `reveal` | `path` | select the file / folder in Finder (Linux: FileManager1 over D-Bus, else open its folder) |
 | `copyText` | `text` | put `text` on the clipboard |
+| `swap` | `text, cursor` | the window's unsaved text (js/swap.js, a moment after edits): write it to its swap file in `$PAPER_HOME/swap` (`%a%b.txt.swp` for `/a/b.txt`, `untitled-<id>.swp` without a file; if that name is taken by another Paper's or an unrecovered one, `.swp.1`, `.swp.2` …) as JSON `{ version, path, text, cursor, pid, time }`; a new file name moves it |
+| `swapClear` | | remove the window's swap file (saved, or swapfile off); also when the window is closed |
+| `swapAdopt` | `path` | the page recovered from that swap file: it is the window's own from now on |
+| `swapDelete` | `path` | remove that swap file (only inside the swap folder) |
 | `watchDirs` | `paths` | the directories the sidebar shows (replaces the previous set; `[]` = none): watch each, non-recursively, for entries added / removed / renamed, and call `paper.dirChanged(dir)` (coalesced, ~200 ms). Stop when the window closes |
 
 `init` fields: `keys` — default bindings `{ combo: command }` from menu.json
@@ -110,7 +115,7 @@ the primary modifier); `native` — commands the page posts as `menu`;
 Host → editor page (`window.paper`): `init({settings, shortcuts, ...})`, `reloadConfig(config)`,
 `load(text, path)`, `setPath(path)`, `saved(path)`, `error(msg)`,
 `setting(key, value)`, `command(name)`, `setExtensions(ext)`,
-`pluginResult(id, ok, output)`, `reply(id, ok, data)` (answer to a `listDir` / `listFiles` request), `setFolder(path)` (a folder was opened in this window: show the sidebar), `dirChanged(path)` (a watched directory changed), `windowFocused()`, `previewReady()`, `previewClosed()`, `focus()`.
+`pluginResult(id, ok, output)`, `reply(id, ok, data)` (answer to a `listDir` / `listFiles` request), `setFolder(path)` (a folder was opened in this window: show the sidebar), `dirChanged(path)` (a watched directory changed), `swapFound({ swap, path, text, cursor, time, pid, inUse })` (after `load`, when the file has a swap file whose text differs, or another running Paper writes it — `inUse`; at launch, once, an Untitled window for each `untitled-*.swp` a gone process left), `windowFocused()`, `previewReady()`, `previewClosed()`, `focus()`.
 
 Host → preview page (`window.preview`): `init({settings})`,
 `update(text, dir)`, `scroll(ratio)`, `setting(key, value)`; it posts
