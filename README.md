@@ -14,7 +14,7 @@ toolbars, all from ⌘P (2.5× speed):
   black-on-white / white-on-black, any installed font.
 - **Vim** (CodeMirror 5's vim keymap), switchable off; the input method
   switches to ASCII in normal mode.
-- **⌘P command palette**: every command and setting in one fuzzy list.
+- **⌘P command palette** (Ctrl+P on Linux): every command and setting in one fuzzy list.
 - **⌘O go to file**, **sidebar** when you open a folder (`paper ~/project`).
 - **Markdown preview** for any file, side by side or in its own window.
 - **AI**: Ask AI (with or without a selection) and your own templates, with
@@ -22,6 +22,22 @@ toolbars, all from ⌘P (2.5× speed):
 - **Plugins**: any program that reads stdin and writes stdout, e.g. the
   bundled `bonsai` (a coloured ASCII bonsai). See [docs/PLUGINS.md](docs/PLUGINS.md).
 - **`paper` command** for the terminal; settings in `~/.paper/settings.json`.
+
+## Install
+
+Download from [Releases](https://github.com/c4pt0r/paper/releases):
+
+| Platform | File | Install |
+|---|---|---|
+| macOS 13+ (universal) | `Paper-*-macOS.dmg` / `.zip` | drag **Paper** to Applications; first launch: right-click → Open (not notarized) |
+| Debian / Ubuntu 24.04+ | `paper-editor_*.deb` | `sudo apt install ./paper-editor_*.deb` |
+| Arch Linux | `paper-editor-*.pkg.tar.zst` | `sudo pacman -U paper-editor-*.pkg.tar.zst` |
+| Other Linux | `Paper-*-linux-*.tar.gz` | unpack into `/usr/local` or `~/.local` (needs GTK 4 + WebKitGTK 6.0) |
+
+The Linux packages install the command as **`paper-editor`**: libpaper (pulled
+in by cups and ghostscript) already owns `/usr/bin/paper`. For a `paper`
+command, run **Install ‘paper’ Command in PATH…** from the palette (links
+`~/.local/bin/paper`).
 
 ## Build
 
@@ -36,16 +52,21 @@ Requires macOS 13+ and the Xcode command-line tools (no Xcode project).
 
 ### Linux
 
-GTK 4 + WebKitGTK 6.0, a small C++ shell in `linux/`. On Debian / Ubuntu 24.04+:
+GTK 4 + WebKitGTK 6.0, a small C++ shell in `linux/`. Dependencies:
 
 ```sh
-sudo apt install build-essential cmake ninja-build libgtk-4-dev libwebkitgtk-6.0-dev nlohmann-json3-dev
+sudo apt install build-essential cmake ninja-build libgtk-4-dev libwebkitgtk-6.0-dev nlohmann-json3-dev  # Debian / Ubuntu 24.04+
+sudo pacman -S --needed base-devel cmake ninja gtk4 webkitgtk-6.0 nlohmann-json                         # Arch
+sudo dnf install gcc-c++ cmake ninja-build gtk4-devel webkitgtk6.0-devel json-devel                     # Fedora
+```
+
+```sh
 linux/build.sh             # -> linux/build/paper (runs from the source tree)
 linux/build.sh --install   # ~/.local/bin/paper, ~/.local/share/paper, .desktop entry, icon
 ```
 
-Packages (from CI and each release; the command is `paper-editor` there,
-since libpaper already owns `/usr/bin/paper`):
+Packages (CI builds these on every push and attaches them to each release;
+the command is `paper-editor`, see [Install](#install)):
 
 ```sh
 linux/deb/build-deb.sh               # Debian / Ubuntu: paper-editor_<version>_<arch>.deb (needs dpkg-dev)
@@ -72,7 +93,7 @@ a new platform means a new shell, not a new editor. See
 ## Tests
 
 ```sh
-tests/run.sh            # page tests in headless Chrome
+tests/run.sh            # page tests in headless Chrome (CHROME=<binary> to pick one)
 tests/run.sh --webkit   # the same tests in WebKit (the engine Paper uses;
                         # WebKitGTK on Linux — needs a display, e.g. xvfb-run)
 ```
