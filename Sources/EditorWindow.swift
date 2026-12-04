@@ -24,6 +24,9 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     private var watchers: [String: DispatchSourceFileSystemObject] = [:]
     private var changedDirs: [String] = []
     var onClose: ((EditorWindow) -> Void)?
+    /// Called once when the window closes, with its exit status (1 after :cq): `paper --wait`.
+    var onClosed: [(Int32) -> Void] = []
+    private var exitStatus: Int32 = 0
 
     var isPristine: Bool { url == nil && !isDirty }
     private var app: AppDelegate? { NSApp.delegate as? AppDelegate }
@@ -271,6 +274,7 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
             let target = m.bool("saveAs") ? nil : path.isEmpty ? url : Files.resolve(path, relativeTo: url, folder: folder)
             save(m.string("text"), to: target, thenClose: m.bool("quit"))
         case "quit":
+            if let s = m.body["status"] as? NSNumber { exitStatus = s.int32Value }   // :cq
             isDirty = false
             window.close()
         case "swap":   // js/swap.js: the unsaved text
@@ -281,6 +285,18 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
             adoptSwap(URL(fileURLWithPath: m.string("path")))
         case "swapDelete":
             Swap.remove(URL(fileURLWithPath: m.string("path")))
+        case "listSwaps":   // :recover
+            web.call("paper.reply", m.body["id"] as? Int ?? 0, true, ["swaps": Swap.list()])
+        case "swapOpen":    // :recover: its file (or a new window), with the offer
+            let swap = URL(fileURLWithPath: m.string("path"))
+            guard Swap.inDirectory(swap), let data = Swap.read(swap), let app else { return }
+            let file = data["path"] as? String ?? ""
+            if (data["pid"] as? NSNumber)?.int32Value == getpid() {   // a window of ours keeps it: just go there
+                if !file.isEmpty { app.openFile(URL(fileURLWithPath: file)) }
+                return
+            }
+            let w = file.isEmpty ? (isPristine ? self : app.newDocument()) : app.openFile(URL(fileURLWithPath: file))
+            w?.offerSwap(swap, data, inUse: Swap.ownerRunning(data))
         case "print":   // js/print.js has laid the document out for print media
             print(preview: m.bool("preview"))
         case "everyWindow":   // :wa :wqa :xa :qa!: a page command in each editor window
@@ -430,6 +446,9 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
 
     func windowWillClose(_ notification: Notification) {
         clearSwap()   // closed on purpose: nothing to recover
+        let closed = onClosed
+        onClosed = []
+        closed.forEach { $0(exitStatus) }
         watch([])
         closePreview()
         detachBridge(web)

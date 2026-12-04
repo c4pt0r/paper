@@ -220,6 +220,7 @@ void EditorWindow::message(const json& m) {
         if (!flag(m, "saveAs")) target = path.empty() ? url : std::optional<fs::path>(Files::resolve(path, url, folder));
         save(str(m, "text"), target, flag(m, "quit"));
     } else if (type == "quit") {
+        if (m.contains("status") && m["status"].is_number()) exitStatus = num(m, "status");   // :cq
         isDirty = false;
         forceClose();
     } else if (type == "swap") {   // js/swap.js: the unsaved text
@@ -230,6 +231,22 @@ void EditorWindow::message(const json& m) {
         adoptSwap(fs::path(str(m, "path")));
     } else if (type == "swapDelete") {
         Swap::remove(fs::path(str(m, "path")));
+    } else if (type == "listSwaps") {   // :recover
+        callJS(web, "paper.reply", {num(m, "id"), true, {{"swaps", Swap::list()}}});
+    } else if (type == "swapOpen") {    // :recover: its file (or a new window), with the offer
+        fs::path swap(str(m, "path"));
+        auto data = Swap::inDirectory(swap) ? Swap::read(swap) : std::nullopt;
+        if (!data) return;
+        std::string file = data->value("path", "");
+        App& app = App::shared();
+        if (data->value("pid", 0) == getpid()) {   // a window of ours keeps it: just go there
+            if (!file.empty()) app.openFile(file);
+            return;
+        }
+        std::shared_ptr<EditorWindow> w;
+        if (!file.empty()) w = app.openFile(file);
+        else w = isPristine() ? shared_from_this() : app.newDocument();
+        if (w) w->offerSwap(swap, *data, Swap::ownerRunning(*data));
     } else if (type == "print") {   // js/print.js has laid the document out for print media
         print(flag(m, "preview"));
     } else if (type == "everyWindow") {   // :wa :wqa :xa :qa!: a page command in each editor window
@@ -493,6 +510,8 @@ gboolean EditorWindow::onCloseRequest(GtkWindow*, gpointer d) {
     self->clearSwap();   // closed on purpose: nothing to recover
     detachBridge(self->web);
     g_signal_handlers_disconnect_by_data(self->window, self);
+    auto closed = std::move(self->onClosed);
+    for (auto& f : closed) f(self->exitStatus);
     // the window goes away with this handler's FALSE; drop our object after
     App::shared().removeEditor(self);
     return FALSE;

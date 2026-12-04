@@ -40,7 +40,7 @@
   // ---- recovering ----------------------------------------------------------------
   let found = null;   // { swap, path, text, cursor, time, pid, inUse } from the host
   const when = (ms) => (ms ? new Date(ms).toLocaleString() : 'an earlier session');
-  const name = () => (found.path ? found.path.split('/').pop() : 'Untitled');
+  const name = (f = found) => (f.path ? f.path.split('/').pop() : 'Untitled');
 
   Paper.define('recoverSwap', {
     title: 'Recover from Swap File', group: 'File', order: 20,
@@ -62,7 +62,7 @@
           written = true;
           cm.setValue(f.text);   // undoable: u shows the file as saved
           cm.setCursor(f.cursor && typeof f.cursor.line === 'number' ? f.cursor : { line: 0, ch: 0 });
-          Paper.notify(`Recovered ${name()}: review it, then :w to keep it (u to undo)`);
+          Paper.notify(`Recovered ${name(f)}: review it, then :w to keep it (u to undo)`);
         } },
         { title: 'Delete the swap file (keep the file as it is)', run: () => {
           found = null;
@@ -72,6 +72,35 @@
       ];
     },
   });
+
+  // ---- every swap file: :recover, the palette's Swap Files… -----------------------------
+  const ago = (ms) => {
+    const m = Math.round((Date.now() - ms) / 60000);
+    if (m < 1) return 'just now';
+    if (m < 60) return m + ' min ago';
+    if (m < 48 * 60) return Math.round(m / 60) + ' h ago';
+    return Math.round(m / 1440) + ' days ago';
+  };
+  const shortDir = (d) => (d.length > 36 ? '…' + d.slice(-35) : d);
+  Paper.define('swapFiles', {
+    title: 'Swap Files…', group: 'File', order: 21, placeholder: 'Swap files — choose one to recover or delete…',
+    load: async () => {
+      const { swaps } = await Paper.request('listSwaps');
+      if (!swaps.length) Paper.notify('No swap files: nothing unsaved is waiting');
+      return swaps.map((s) => {
+        const i = s.path.lastIndexOf('/');
+        const where = s.mine ? 'open in this Paper' : s.inUse ? `open in another Paper (process ${s.pid})` : ago(s.time);
+        return {
+          title: s.path ? s.path.slice(i + 1) : 'Untitled',
+          note: [s.path ? shortDir(s.path.slice(0, i) || '/') : '', `${s.lines} line${s.lines === 1 ? '' : 's'}`, where].filter(Boolean).join(' · '),
+          match: s.path || 'Untitled',
+          run: () => Host.post({ type: 'swapOpen', path: s.swap }),
+        };
+      });
+    },
+  });
+  // vim's :recover (:rec): here, the list of them
+  CodeMirror.Vim.defineEx('recover', 'rec', () => Paper.emit('palette', 'swapFiles'));
 
   // another file in this window: an offer for the previous one no longer applies
   const load = Paper.load;

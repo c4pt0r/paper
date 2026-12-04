@@ -65,6 +65,8 @@
   });
   V.defineEx('quit', 'q', (cm, p) => unlessDirty(p, () => Host.post({ type: 'quit' })));
   V.defineEx('update', 'up', () => Paper.command('update'));
+  // :cq — close without writing, and `paper --wait` returns 1 (git then aborts the commit)
+  V.defineEx('cquit', 'cq', () => Host.post({ type: 'quit', status: 1 }));
 
   // every window: the host runs one of these page commands in each of them
   Paper.define('saveIfDirty', () => { if (Paper.isDirty()) save(); });

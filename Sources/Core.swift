@@ -122,6 +122,52 @@ enum OpenRequest {
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         return items.filter { $0.name == "path" }.compactMap(\.value)
     }
+
+    /// `&wait=<fifo>` (`paper --wait`): where to report once the windows have closed.
+    static func waitPath(from url: URL) -> String? {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "wait" }?.value
+    }
+}
+
+/// `paper --wait`: the bin/paper script reads a FIFO it made until Paper writes
+/// the exit status there — once every window the call opened has closed (1 if
+/// any was left with :cq, like vim), or when Paper quits.
+@MainActor
+final class Waiter {
+    private let fifo: String
+    private var pending = 0
+    private var status: Int32 = 0
+    private var done = false
+    static var all: [Waiter] = []
+
+    init(fifo: String) { self.fifo = fifo }
+
+    func watch(_ windows: [EditorWindow]) {
+        var seen = Set<ObjectIdentifier>()
+        for w in windows where seen.insert(ObjectIdentifier(w)).inserted {
+            pending += 1
+            w.onClosed.append { [self] s in
+                if s != 0 { status = s }
+                pending -= 1
+                if pending == 0 { finish() }
+            }
+        }
+        if pending == 0 { finish() } else { Waiter.all.append(self) }
+    }
+
+    func finish() {
+        guard !done else { return }
+        done = true
+        Waiter.all.removeAll { $0 === self }
+        // only a FIFO of this user's: the URL can come from anywhere
+        var st = stat()
+        guard lstat(fifo, &st) == 0, (st.st_mode & S_IFMT) == S_IFIFO, st.st_uid == getuid() else { return }
+        let fd = open(fifo, O_WRONLY | O_NONBLOCK)
+        guard fd >= 0 else { return }
+        let line = "\(status)\n"
+        _ = line.withCString { write(fd, $0, strlen($0)) }
+        close(fd)
+    }
 }
 
 /// The user's config script, ~/.paper/init.js (web/js/config.js runs it).

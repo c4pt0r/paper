@@ -1,6 +1,18 @@
 #!/bin/sh
-# paper [file ...] — open files in Paper.app (files need not exist yet).
-if [ $# -eq 0 ]; then exec open "paper://open"; fi
+# paper [-w|--wait] [file ...] — open files in Paper.app (files need not exist yet).
+# --wait: return once those windows have closed (for $EDITOR, e.g.
+# GIT_EDITOR="paper --wait"); exit status 1 if one was left with :cq.
+# PAPER_APP=/path/to/Paper.app: that copy instead of the one paper:// opens.
+wait=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -w|--wait) wait=1; shift ;;
+    --) shift; break ;;
+    -h|--help) sed -n '2,5s/^# //p' "$0"; exit 0 ;;
+    -*) echo "paper: unknown option $1" >&2; exit 2 ;;
+    *) break ;;
+  esac
+done
 # Absolute, URL-encoded paths -> paper://open?path=...&path=...
 url=$(osascript -l JavaScript -e '
 function run(argv) {
@@ -8,4 +20,14 @@ function run(argv) {
   return "paper://open?" + argv.map(p =>
     "path=" + encodeURIComponent(p.startsWith("/") ? p : cwd + "/" + p)).join("&");
 }' "$PWD" "$@") || exit 1
-exec open "$url"
+open_url() { if [ -n "${PAPER_APP:-}" ]; then open -a "$PAPER_APP" "$1"; else open "$1"; fi; }
+[ -n "$wait" ] || { open_url "$url"; exit; }
+# Paper writes the exit status into this FIFO when the windows have closed
+dir=$(mktemp -d "${TMPDIR:-/tmp}/paper-wait.XXXXXX") || exit 1
+trap 'rm -rf "$dir"' EXIT
+trap 'exit 130' INT TERM
+mkfifo -m 600 "$dir/fifo" || exit 1
+fifo=$(osascript -l JavaScript -e 'function run(a) { return encodeURIComponent(a[0]) }' "$dir/fifo")
+open_url "${url}&wait=${fifo}" || exit 1
+status=$(cat "$dir/fifo")
+exit "${status:-0}"

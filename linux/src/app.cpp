@@ -107,24 +107,26 @@ void App::removeEditor(EditorWindow* e) {
         }
 }
 
-void App::openFile(const fs::path& raw, const std::optional<fs::path>& folder) {
+std::shared_ptr<EditorWindow> App::openFile(const fs::path& raw, const std::optional<fs::path>& folder) {
     fs::path u = standardized(raw);
     debugLog("openFile " + u.string() + " folder=" + (folder ? folder->string() : "-"));
     std::error_code ec;
     if (fs::is_directory(u, ec)) return openFolder(u);
     for (auto& e : editors)
-        if (e->url && standardized(*e->url) == u) { gtk_window_present(e->window); return; }
+        if (e->url && standardized(*e->url) == u) { gtk_window_present(e->window); return e; }
     auto cur = current();
     auto target = cur && cur->isPristine() ? cur : newDocument();
     if (folder && !target->folder) target->setFolder(*folder);
     target->open(u);
     gtk_window_present(target->window);
+    return target;
 }
 
 void App::recoverUntitled() {
     static bool done = false;
     if (done) return;
     done = true;
+    Swap::cleanStale();
     for (const auto& swap : Swap::strayUntitled()) {
         auto data = Swap::read(swap);
         if (!data) continue;
@@ -135,15 +137,16 @@ void App::recoverUntitled() {
     }
 }
 
-void App::openFolder(const fs::path& dir) {
+std::shared_ptr<EditorWindow> App::openFolder(const fs::path& dir) {
     fs::path d = standardized(dir);
     for (auto& e : editors)
-        if (e->folder == d) { gtk_window_present(e->window); return; }
+        if (e->folder == d) { gtk_window_present(e->window); return e; }
     auto cur = current();
     auto target = cur && cur->isPristine() && !cur->folder ? cur : newDocument();
     target->setFolder(d);
     Platform::noteRecent(d);
     gtk_window_present(target->window);
+    return target;
 }
 
 void App::chooseFolder(GtkWindow* parent) {

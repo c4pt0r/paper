@@ -11,6 +11,11 @@
   Host.post = (m) => {
     posts.push(m);
     if (m.type === 'listDir') setTimeout(() => paper.reply(m.id, true, { path: m.path || '/r', entries: fakeFS[m.path || '/r'] || [] }));
+    if (m.type === 'listSwaps') setTimeout(() => paper.reply(m.id, true, { swaps: [
+      { swap: '/h/swap/%tmp%x%notes.md.swp', path: '/tmp/x/notes.md', time: Date.now() - 3 * 60000, pid: 11, inUse: false, mine: false, lines: 12 },
+      { swap: '/h/swap/untitled-1.swp', path: '', time: Date.now() - 3 * 86400000, pid: 12, inUse: false, mine: false, lines: 1 },
+      { swap: '/h/swap/%tmp%x%b.txt.swp', path: '/tmp/x/b.txt', time: Date.now(), pid: 13, inUse: true, mine: false, lines: 2 },
+    ] }));
     if (m.type === 'listFiles') setTimeout(() => paper.reply(m.id, true, { root: m.root, files: ['README.md', 'src/lib.rs', 'src/main.rs'], truncated: false }));
     if (m.type === 'fileOp') setTimeout(() => {
       const split = (p) => [p.slice(0, p.lastIndexOf('/')), p.slice(p.lastIndexOf('/') + 1)];
@@ -357,6 +362,15 @@
   {
     paper.load('x', '/tmp/x/w.txt');
     paper.setting('fontSize', 12);   // 72 columns must fit the small test viewport
+    // measure after layout has settled (two frames), not mid-change
+    // (headless Chrome's virtual time may not run frames: then a timer)
+    const settle = () => new Promise((r) => {
+      let done = false;
+      const go = () => { if (!done) { done = true; r(); } };
+      requestAnimationFrame(() => requestAnimationFrame(go));
+      setTimeout(go, 100);
+    });
+    await settle();
     const lineLeft = () => Math.round(document.querySelector('.CodeMirror-line').getBoundingClientRect().left
       + parseFloat(getComputedStyle(document.querySelector('.CodeMirror-line')).paddingLeft));
     const centered = lineLeft();
@@ -364,19 +378,24 @@
     Paper.command('palette'); type('text width'); key('Enter');
     ok(rows().length === 2 && pal.querySelector('.row.sel .label').textContent.startsWith('Centered'), 'Text Width list opens on Centered');
     key('ArrowDown');
+    await settle();
     ok(document.documentElement.classList.contains('fill') && lineLeft() < centered, 'preview: fill moves text to the left');
     key('Escape');
     ok(!document.documentElement.classList.contains('fill'), 'Esc reverts to centered');
     key('Escape');
     posts.length = 0;
     Paper.command('textWidth'); key('ArrowDown'); key('Enter');
+    await settle();
     ok(Paper.settings.textWidth === 'fill' && lineLeft() === 28, 'fill: 28px margin (x=' + lineLeft() + ')');
     ok(posts.some((m) => m.type === 'setting' && m.key === 'textWidth' && m.value === 'fill'), 'textWidth saved');
     Paper.command('toggleTextWidth');
+    await settle();
     ok(Paper.settings.textWidth === 'center' && lineLeft() === centered, 'toggle back to centered');
     Paper.command('textWidthFill');
+    await settle();
     ok(Paper.settings.textWidth === 'fill' && lineLeft() === 28, 'View menu: Fill Window');
     Paper.command('textWidthCenter');
+    await settle();
     ok(Paper.settings.textWidth === 'center' && lineLeft() === centered, 'View menu: Centered');
   }
 
@@ -586,6 +605,12 @@
     Paper.cm.setValue(text0);
   }
 
+  // the tests below send their own focus / blur: keep the real window's (the
+  // runner's window getting or losing focus meanwhile) from reaching the page
+  const realFocus = (e) => { if (e.isTrusted) e.stopImmediatePropagation(); };
+  window.addEventListener('focus', realFocus, true);
+  window.addEventListener('blur', realFocus, true);
+
   // ---- auto save (js/autosave.js): the autosave setting, :update, autocmd events -----
   {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -695,6 +720,17 @@
     paper.load(text0, path0 || '/tmp/x/a.txt');
   }
 
+  // ---- :cq ------------------------------------------------------------------------------
+  {
+    const text0 = Paper.cm.getValue();
+    Paper.cm.replaceRange('dirty', { line: 0, ch: 0 });
+    posts.length = 0;
+    CodeMirror.Vim.handleEx(Paper.cm, 'cq');
+    const q = posts.filter((m) => m.type === 'quit');
+    ok(q.length === 1 && q[0].status === 1 && !posts.some((m) => m.type === 'save'), ':cq -> quit with status 1, unsaved, no question');
+    Paper.cm.setValue(text0);
+  }
+
   // ---- swap files (js/swap.js) -----------------------------------------------------------
   {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -737,7 +773,12 @@
     ok(!pal.hidden && rows().length === 3 && /Unsaved changes to rec\.txt/.test(pal.querySelector('input').placeholder),
       'swapFound -> the palette asks (recover / delete / later)');
     posts.length = 0;
+    const notify0 = Paper.notify;
+    let notified = '';
+    Paper.notify = (m) => { notified = m; };
     key('Enter');
+    Paper.notify = notify0;
+    ok(/^Recovered rec\.txt/.test(notified), 'Recover: says so (' + notified + ')');
     ok(Paper.cm.getValue() === 'on disk\nunsaved' && Paper.isDirty() && Paper.cm.getCursor().line === 1, 'Recover: the unsaved text, dirty, cursor back');
     ok(of('swapAdopt').length === 1 && of('swapAdopt')[0].path.endsWith('rec.txt.swp'), 'Recover: the window adopts the swap file');
     V.handleKey(Paper.cm, '<Esc>'); V.handleKey(Paper.cm, 'u');
@@ -767,8 +808,20 @@
     posts.length = 0;
     key('Enter');
     ok(Paper.cm.getValue() === 'other' && of('swapAdopt').length === 0, 'Edit anyway: own text kept, their swap left alone');
+    // :recover lists every swap file; choosing one asks the host to open it with the offer
+    V.handleEx(Paper.cm, 'recover');
+    await sleep(50);
+    const r = rows().map((x) => x.textContent.replace(/\s+/g, " ").trim());
+    ok(!pal.hidden && r.length === 3 && r[0].startsWith('notes.md') && /12 lines · 3 min ago/.test(r[0]) && r[1].startsWith('Untitled') && /3 days ago/.test(r[1])
+      && /another Paper \(process 13\)/.test(r[2]), ':recover lists the swap files (' + r.join(' | ') + ')');
+    posts.length = 0;
+    type('untitled'); key('Enter');
+    ok(of('swapOpen').length === 1 && of('swapOpen')[0].path === '/h/swap/untitled-1.swp', 'choosing one -> swapOpen');
     paper.load(text0, path0 || '/tmp/x/a.txt');
   }
+
+  window.removeEventListener('focus', realFocus, true);
+  window.removeEventListener('blur', realFocus, true);
 
   // ---- printing (js/print.js) ---------------------------------------------------------
   {

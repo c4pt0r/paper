@@ -47,7 +47,8 @@ linux/                       Linux shell (C++, GTK 4, WebKitGTK 6.0) — same st
   src/main.cpp               GtkApplication: single instance over D-Bus, `paper file` forwards
   keys.js                    menu.json shortcuts, matched inside the page (see below)
   tests/webkit-run.cpp       page tests in WebKitGTK
-bin/paper                    macOS CLI: paper://open?path=... (works for new files)
+bin/paper                    macOS CLI: paper://open?path=... (works for new files); --wait adds
+                             &wait=<fifo> and reads the exit status Paper writes there (Waiter)
 plugins/                     bundled plugins (installed to ~/.paper/plugins)
 config/ai.json               default AI config: provider, templates (bundled)
 config/init.js               template for ~/.paper/init.js (Edit Config)
@@ -79,7 +80,7 @@ Page → host: `Host.post({ type, ... })` (WebKit: `window.webkit.messageHandler
 | `dirty` | `dirty` | mark window edited |
 | `mode` | `mode` (vim) | IME hook (switch to ASCII outside insert mode) |
 | `save` | `text, path, quit, saveAs` | resolve path (relative: to the file's folder, else the window's folder; or ask, starting in that folder), write, then `paper.saved(path)` or `paper.error(msg)`; close if `quit` |
-| `quit` | | close window without asking |
+| `quit` | `status`? | close window without asking; `status` (1 for `:cq`) is what `paper --wait` returns for it |
 | `print` | `preview` | print the page (laid out for print media): the system print dialog, or (`preview`) a PDF in the temp folder opened in the default viewer |
 | `everyWindow` | `command` | run that page command in every editor window (`:wa` `:wqa` `:xa` `:qa!`) |
 | `open` | `path` ('' = reload) | read file, `paper.load(text, path)` |
@@ -105,6 +106,8 @@ Page → host: `Host.post({ type, ... })` (WebKit: `window.webkit.messageHandler
 | `swapClear` | | remove the window's swap file (saved, or swapfile off); also when the window is closed |
 | `swapAdopt` | `path` | the page recovered from that swap file: it is the window's own from now on |
 | `swapDelete` | `path` | remove that swap file (only inside the swap folder) |
+| `listSwaps` | `id` | `paper.reply(id, true, { swaps: [{ swap, path, time, pid, inUse, mine, lines }] })`, newest first (`:recover`) |
+| `swapOpen` | `path` | open that swap file's file (or, Untitled, this window if pristine, else a new one) and `paper.swapFound` it there; one this process writes: just show its window. At launch the host also removes swap files whose file has the same text, unless their Paper is running |
 | `watchDirs` | `paths` | the directories the sidebar shows (replaces the previous set; `[]` = none): watch each, non-recursively, for entries added / removed / renamed, and call `paper.dirChanged(dir)` (coalesced, ~200 ms). Stop when the window closes |
 
 `init` fields: `keys` — default bindings `{ combo: command }` from menu.json
@@ -159,6 +162,9 @@ page (see below), and `keymap` only updates the F10 menu's labels.
   menus as a popover (no menu bar — blank paper).
 - **CLI.** The binary is the CLI: GApplication forwards `paper a.md dir/` to
   the running instance over D-Bus; from a terminal it detaches unless `-f`.
+  `-w` / `--wait` (`G_APPLICATION_HANDLES_COMMAND_LINE`): the instance keeps
+  the caller's command line object until every window it opened has closed,
+  then sets its exit status (1 if one was closed with `:cq`) and drops it.
 - **Settings** stay in `~/.paper` (`$PAPER_HOME`) so plugins and the AI
   config work unchanged on both platforms.
 - Window placement (cascade, preview beside the editor) is up to the window

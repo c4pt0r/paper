@@ -590,6 +590,39 @@ bool Swap::ownerRunning(const json& data) {
     return ec || exe.filename().string().find("paper") != std::string::npos;
 }
 
+json Swap::list() {
+    json out = json::array();
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(directory(), ec)) {
+        std::string n = e.path().filename().string();
+        if (n.find(".swp") == std::string::npos) continue;   // also .swp.1 ...
+        auto d = read(e.path());
+        if (!d) continue;
+        const std::string& text = (*d)["text"].get_ref<const std::string&>();
+        int pid = d->value("pid", 0);
+        out.push_back({{"swap", e.path().string()}, {"path", d->value("path", "")}, {"time", d->value("time", (int64_t)0)},
+                       {"pid", pid}, {"inUse", ownerRunning(*d)}, {"mine", pid == getpid()},
+                       {"lines", (int)std::count(text.begin(), text.end(), '\n') + (text.empty() || text.back() == '\n' ? 0 : 1)}});
+    }
+    std::sort(out.begin(), out.end(), [](const json& a, const json& b) { return a["time"].get<int64_t>() > b["time"].get<int64_t>(); });
+    return out;
+}
+
+void Swap::cleanStale() {
+    std::error_code ec;
+    std::vector<fs::path> gone;
+    for (const auto& e : fs::directory_iterator(directory(), ec)) {
+        auto d = read(e.path());
+        if (!d || ownerRunning(*d) || (*d)["pid"] == getpid()) continue;
+        std::string path = d->value("path", "");
+        if (path.empty() || !fs::is_regular_file(path, ec)) continue;   // Untitled, or a file that is gone: keep
+        try {
+            if (Files::read(path) == (*d)["text"].get<std::string>()) gone.push_back(e.path());
+        } catch (...) {}
+    }
+    for (const auto& p : gone) Swap::remove(p);
+}
+
 std::vector<fs::path> Swap::strayUntitled() {
     std::vector<fs::path> out;
     std::error_code ec;

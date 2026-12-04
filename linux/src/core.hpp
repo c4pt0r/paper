@@ -113,6 +113,11 @@ void remove(const fs::path& swap);
 bool ownerRunning(const json& data);
 /// untitled-*.swp left by Paper processes that are gone (after a crash).
 std::vector<fs::path> strayUntitled();
+/// Every swap file, newest first: [{ swap, path, time, pid, inUse, mine, lines }] (for :recover).
+json list();
+/// At launch: remove swap files that hold nothing unsaved (the file on disk has
+/// the same text) and whose Paper is gone. The rest stay until recovered or deleted.
+void cleanStale();
 }
 
 namespace Plugins {

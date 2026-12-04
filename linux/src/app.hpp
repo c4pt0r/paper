@@ -19,8 +19,9 @@ public:
     std::shared_ptr<EditorWindow> newDocument(const std::optional<fs::path>& folder = std::nullopt);
     /// A sidebar renamed `from`: windows editing it (or a file inside it) follow.
     void moved(const fs::path& from, const fs::path& to);
-    void openFile(const fs::path& p, const std::optional<fs::path>& folder = std::nullopt);
-    void openFolder(const fs::path& dir);
+    /// The window showing it (nullptr: not opened).
+    std::shared_ptr<EditorWindow> openFile(const fs::path& p, const std::optional<fs::path>& folder = std::nullopt);
+    std::shared_ptr<EditorWindow> openFolder(const fs::path& dir);
     void removeEditor(EditorWindow* e);
 
     void settingChanged(const std::string& key, const json& value, EditorWindow* source);

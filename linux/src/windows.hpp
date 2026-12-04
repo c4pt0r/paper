@@ -57,6 +57,9 @@ public:
     void reloadConfig(const json& config);
     /// Ask to save if dirty, else close.
     void requestClose();
+    /// Called once when the window closes, with its exit status (1 after :cq): `paper --wait`.
+    std::vector<std::function<void(int)>> onClosed;
+    int exitStatus = 0;
     /// Offer the page a swap file to recover (js/swap.js), now or once it is ready.
     void offerSwap(const fs::path& swap, const json& data, bool inUse);
     bool hasSwapOffer() const { return swapOffered; }

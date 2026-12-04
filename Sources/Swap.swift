@@ -70,6 +70,33 @@ enum Swap {
         return app.bundleIdentifier == Bundle.main.bundleIdentifier
     }
 
+    /// Every swap file, newest first (for :recover).
+    static func list() -> [[String: Any]] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        let items: [[String: Any]] = files.filter { $0.lastPathComponent.contains(".swp") }.compactMap { u in
+            guard let d = read(u) else { return nil }
+            let text = d["text"] as? String ?? ""
+            let pid = (d["pid"] as? NSNumber)?.int32Value ?? 0
+            return ["swap": u.path, "path": d["path"] as? String ?? "", "time": (d["time"] as? NSNumber)?.int64Value ?? 0,
+                    "pid": Int(pid), "inUse": ownerRunning(d), "mine": pid == getpid(),
+                    "lines": text.filter { $0 == "\n" }.count + (text.isEmpty || text.hasSuffix("\n") ? 0 : 1)]
+        }
+        return items.sorted { ($0["time"] as? Int64 ?? 0) > ($1["time"] as? Int64 ?? 0) }
+    }
+
+    /// At launch: remove swap files that hold nothing unsaved (the file on disk has
+    /// the same text) and whose Paper is gone. The rest stay until recovered or deleted.
+    static func cleanStale() {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for u in files {
+            guard let d = read(u), !ownerRunning(d), (d["pid"] as? NSNumber)?.int32Value != getpid(),
+                  let path = d["path"] as? String, !path.isEmpty,
+                  let onDisk = try? String(contentsOfFile: path, encoding: .utf8),
+                  onDisk == d["text"] as? String else { continue }
+            remove(u)
+        }
+    }
+
     /// untitled-*.swp left by Paper processes that are gone (after a crash).
     static func strayUntitled() -> [URL] {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []

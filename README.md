@@ -32,7 +32,9 @@ toolbars, all from ⌘P (2.5× speed):
   bundled `bonsai` (a coloured ASCII bonsai). See [docs/PLUGINS.md](docs/PLUGINS.md).
 - **One config file**, `~/.paper/init.js` (like nvim's `init.lua`): settings,
   shortcuts, vim mappings and your own commands. See [docs/CONFIG.md](docs/CONFIG.md).
-- **`paper` command** for the terminal.
+- **`paper` command** for the terminal; `paper --wait` makes Paper your
+  `$EDITOR` (`git config --global core.editor "paper --wait"`): it returns
+  when the window closes, with status 1 after `:cq` (git then aborts).
 
 ## Configure
 
@@ -109,7 +111,8 @@ linux/deb/build-deb.sh               # Debian / Ubuntu: paper-editor_<version>_<
 ```
 
 `paper file.md` hands files to the running instance (one per session, over
-D-Bus) and returns to the prompt; `paper -f` stays in the foreground.
+D-Bus) and returns to the prompt; `paper -f` stays in the foreground, and
+`paper -w` until the windows it opened have closed.
 Shortcuts are the macOS ones with Ctrl for ⌘ (Ctrl+P palette, Ctrl+O go to
 file, Ctrl+S save …, F11 full screen); **F10** shows the menu. In vim normal
 mode Ctrl+A / Ctrl+F / Ctrl+B / Ctrl+W are vim's (increment, page down / up,

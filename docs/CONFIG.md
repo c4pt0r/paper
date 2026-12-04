@@ -98,10 +98,12 @@ window `untitled-<id>.swp`. Saving or closing the window removes it.
   window with the same question.
 - The file open in another running Paper: a warning (vim's E325); editing
   anyway writes a separate swap file (`.swp.1`).
+- `:recover` (or *Swap Files…* in the palette) lists every swap file, with
+  its folder, size and age; choosing one opens it with the same question.
 - `:set noswapfile` (or `paper.set('swapfile', false)`) turns them off.
 
-Swap files of files you never open again stay in the folder; delete them
-there if you like.
+At launch Paper removes the swap files that hold nothing unsaved (their file
+has the same text). The others stay until you recover or delete them.
 
 ### Keys
 

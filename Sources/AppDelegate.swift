@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func recoverUntitled() {
         guard !recovered else { return }
         recovered = true
+        Swap.cleanStale()
         for swap in Swap.strayUntitled() {
             guard let data = Swap.read(swap) else { continue }
             if (data["text"] as? String ?? "").isEmpty { Swap.remove(swap); continue }
@@ -64,8 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         openedAtLaunch = true
         for u in urls {
             if let paths = OpenRequest.paths(from: u) {
-                paths.forEach { openFile(URL(fileURLWithPath: $0)) }
-                if paths.isEmpty && editors.isEmpty { newDocument() }
+                let wait = OpenRequest.waitPath(from: u)
+                var opened = paths.compactMap { openFile(URL(fileURLWithPath: $0)) }
+                if paths.isEmpty && (editors.isEmpty || wait != nil) { opened.append(newDocument()) }
+                if let wait { Waiter(fifo: wait).watch(opened) }
             } else {
                 openFile(u)
             }
@@ -76,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool {
         if !hasVisibleWindows { newDocument() }
         return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        Waiter.all.forEach { $0.finish() }   // paper --wait callers return
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { true }
@@ -110,7 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// Open a file — or a folder, which shows the sidebar. `folder`: the
     /// folder of the window this was opened from, kept by a new window.
-    func openFile(_ raw: URL, folder: URL? = nil) {
+    @discardableResult
+    func openFile(_ raw: URL, folder: URL? = nil) -> EditorWindow? {
         let u = raw.standardizedFileURL
         debugLog("openFile \(u.path) folder=\(folder?.path ?? "-")")
         var isDir: ObjCBool = false
@@ -119,22 +127,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         if let existing = editors.first(where: { $0.url?.standardizedFileURL == u }) {
             existing.window.makeKeyAndOrderFront(nil)
-            return
+            return existing
         }
         let target = current.flatMap { $0.isPristine ? $0 : nil } ?? newDocument()
         if let folder, target.folder == nil { target.setFolder(folder) }
         target.open(u)
+        return target
     }
 
-    func openFolder(_ dir: URL) {
+    @discardableResult
+    func openFolder(_ dir: URL) -> EditorWindow {
         let d = dir.standardizedFileURL
         if let existing = editors.first(where: { $0.folder == d }) {
             existing.window.makeKeyAndOrderFront(nil)
-            return
+            return existing
         }
         let target = current.flatMap { $0.isPristine && $0.folder == nil ? $0 : nil } ?? newDocument()
         target.setFolder(d)
         Platform.noteRecent(d)
+        return target
     }
 
     private func chooseFolder() {
