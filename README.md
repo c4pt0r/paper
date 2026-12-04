@@ -14,8 +14,9 @@ toolbars, all from ⌘P (2.5× speed):
   black-on-white / white-on-black or one of six colour themes (Sepia,
   Newsprint, Mist, Graphite, Midnight, Forest), any installed font.
 - **Vim** (CodeMirror 5's vim keymap), switchable off; the input method
-  switches to ASCII in normal mode. `:w` `:wq` `:x` `:q` `:q!` `:e`, and for
-  every window `:wa` `:wqa` `:xa` `:qa` `:qa!`.
+  switches to ASCII in normal mode. `:w` `:wq` `:x` `:q` `:q!` `:e` `:update`, and
+  for every window `:wa` `:wqa` `:xa` `:qa` `:qa!`. Auto save the vim way:
+  `:set autosave=edit` (or `focus`), or autocmds in `init.js`.
 - **⌘P command palette** (Ctrl+P on Linux): every command and setting in one fuzzy list.
 - **⌘O go to file**, **sidebar** when you open a folder (`paper ~/project`):
   right-click for new file / folder, rename, move to trash, reveal, copy path;

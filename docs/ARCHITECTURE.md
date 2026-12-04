@@ -17,6 +17,7 @@ web/                         portable — identical on every host
   js/core.js                 Paper runtime: events, settings, commands, dirty state
   js/keymap.js               shortcuts on every host: menu.json defaults + init.js maps, dispatch, labels
   js/files.js                load/save, :w :q :e ..., :wa :wqa :xa :qa (every window)
+  js/autosave.js             vim-style events (FocusLost, InsertLeave, TextChanged, ...), 'autosave'
   js/print.js                the document laid out for paper (#print), Print… / Print Preview
   js/view.js                 font size, line numbers, syntax, theme
   js/search.js               ⌘F / n / N + match counter

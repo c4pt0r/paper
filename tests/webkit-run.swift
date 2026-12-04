@@ -28,9 +28,9 @@ final class Runner: NSObject, WKNavigationDelegate {
         web.evaluateJavaScript("(() => { const r = document.getElementById('results'); return r ? r.textContent : null })()") { res, err in
             if let s = res as? String { print(s); exit(s.contains("FAIL") ? 1 : 0) }
             self.tries += 1
-            if self.tries > 150 {
+            if self.tries > 300 {
                 self.web.evaluateJavaScript("(window.__errors || []).concat(['--- last results:'], (window.__out || []).slice(-4)).join('\\n')") { e, _ in
-                    print("FAIL no results after 15s (page crashed?)\n\(e as? String ?? "")"); exit(1)
+                    print("FAIL no results after 30s (page crashed?)\n\(e as? String ?? "")"); exit(1)
                 }
                 return
             }

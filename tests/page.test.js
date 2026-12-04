@@ -586,6 +586,115 @@
     Paper.cm.setValue(text0);
   }
 
+  // ---- auto save (js/autosave.js): the autosave setting, :update, autocmd events -----
+  {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const V = CodeMirror.Vim;
+    const text0 = Paper.cm.getValue(), path0 = Paper.file.path, vim0 = Paper.settings.vim;
+    const saves = () => posts.filter((m) => m.type === 'save');
+    Paper.set('vim', true);
+    paper.load('one two', '/tmp/x/auto.txt');
+    V.handleKey(Paper.cm, '<Esc>');
+    // off: edits stay unsaved
+    posts.length = 0;
+    Paper.cm.replaceRange('!', { line: 0, ch: 7 }, null, '+input');
+    await sleep(350);
+    ok(saves().length === 0 && Paper.isDirty(), 'autosave off: nothing written');
+    // :update writes only when dirty
+    posts.length = 0; V.handleEx(Paper.cm, 'update');
+    ok(saves().length === 1 && saves()[0].text === 'one two!', ':update writes a dirty buffer');
+    paper.saved('/tmp/x/auto.txt');
+    posts.length = 0; V.handleEx(Paper.cm, 'up');
+    ok(saves().length === 0, ':up on a clean buffer writes nothing');
+    // :set autosave=edit
+    V.handleEx(Paper.cm, 'set autosave=edit');
+    ok(Paper.settings.autosave === 'edit', ':set autosave=edit');
+    posts.length = 0; V.handleEx(Paper.cm, 'set autosave=sometimes');
+    ok(Paper.settings.autosave === 'edit', 'a bad value is refused');
+    // normal-mode change (TextChanged): written after a moment, quietly
+    posts.length = 0;
+    V.handleKey(Paper.cm, 'x');
+    ok(saves().length === 0, 'not at once');
+    await sleep(350);
+    ok(saves().length === 1, 'normal-mode change -> written (TextChanged)');
+    paper.saved('/tmp/x/auto.txt');
+    ok(!Paper.isDirty(), 'clean after the write');
+    // insert mode: nothing while typing, a write on InsertLeave
+    posts.length = 0;
+    V.handleKey(Paper.cm, 'A');
+    Paper.cm.replaceRange('zz', Paper.cm.getCursor(), null, '+input');
+    await sleep(350);
+    ok(saves().length === 0, 'typing in insert mode: not yet');
+    V.handleKey(Paper.cm, '<Esc>');
+    ok(saves().length === 1 && saves()[0].text.endsWith('zz'), 'InsertLeave -> written');
+    paper.saved('/tmp/x/auto.txt');
+    // FocusLost
+    window.dispatchEvent(new Event('focus'));
+    Paper.cm.replaceRange('F', { line: 0, ch: 0 }, null, '+input');
+    posts.length = 0;
+    window.dispatchEvent(new Event('blur'));
+    ok(saves().length === 1, 'FocusLost -> written');
+    paper.saved('/tmp/x/auto.txt');
+    window.dispatchEvent(new Event('focus'));
+    // :q with auto save on: writes, then closes, instead of E37
+    Paper.cm.replaceRange('Q', { line: 0, ch: 0 }, null, '+input');
+    posts.length = 0; V.handleEx(Paper.cm, 'q');
+    ok(saves().length === 1 && saves()[0].quit === true, ':q with autosave: write and close');
+    paper.saved('/tmp/x/auto.txt');
+    // Untitled: never automatically (no save dialog popping up)
+    paper.load('', '');
+    Paper.cm.replaceRange('new', { line: 0, ch: 0 }, null, '+input');
+    posts.length = 0;
+    window.dispatchEvent(new Event('blur'));
+    await sleep(350);
+    ok(saves().length === 0, 'Untitled: not auto-saved');
+    window.dispatchEvent(new Event('focus'));
+    // vim off: a second after typing
+    Paper.set('vim', false);
+    paper.load('plain', '/tmp/x/plain.txt');
+    posts.length = 0;
+    Paper.cm.replaceRange('!', { line: 0, ch: 5 }, null, '+input');
+    await sleep(400);
+    ok(saves().length === 0, 'vim off: not while typing');
+    await sleep(800);
+    ok(saves().length === 1, 'vim off: written a second after the last keystroke');
+    paper.saved('/tmp/x/plain.txt');
+    Paper.set('vim', true);
+    // focus mode: no writes on edits, one on FocusLost
+    V.handleEx(Paper.cm, 'set autosave=focus');
+    paper.load('f', '/tmp/x/focus.txt');
+    V.handleKey(Paper.cm, '<Esc>');
+    posts.length = 0;
+    V.handleKey(Paper.cm, 'x');
+    await sleep(350);
+    ok(saves().length === 0, 'focus mode: edits are not written');
+    window.dispatchEvent(new Event('blur'));
+    ok(saves().length === 1, 'focus mode: FocusLost writes');
+    paper.saved('/tmp/x/focus.txt');
+    window.dispatchEvent(new Event('focus'));
+    // the palette
+    Paper.command('palette'); type('auto save'); key('Enter');
+    ok(rows().length === 3 && label(pal.querySelector('.row.sel')).startsWith('When the Window'), 'palette: Auto Save, on the current choice');
+    key('Escape'); key('Escape');
+    Paper.set('autosave', 'off');
+    // init.js: paper.autocmd
+    window.__ac = [];
+    Paper.config.run({ path: '/h/.paper/init.js', source:
+      "paper.autocmd(['InsertEnter', 'InsertLeave'], () => window.__ac.push('i'));\npaper.autocmd('BufWritePost', () => window.__ac.push('w'));" });
+    ok(!Paper.config.error, 'autocmd in init.js (' + Paper.config.error + ')');
+    V.handleKey(Paper.cm, 'i'); V.handleKey(Paper.cm, '<Esc>');
+    paper.saved('/tmp/x/focus.txt');
+    ok(window.__ac.join('') === 'iiw', 'autocmds run (got ' + window.__ac.join('') + ')');
+    Paper.config.run({ path: '/h/.paper/init.js', source: "paper.autocmd('BufLeave', () => {});" });
+    ok(/unknown event "BufLeave"/.test(Paper.config.error), 'unknown event -> error with the list');
+    Paper.config.run({ path: '', source: '' });
+    window.__ac = [];
+    V.handleKey(Paper.cm, 'i'); V.handleKey(Paper.cm, '<Esc>');
+    ok(window.__ac.length === 0, 'reload removes the autocmds');
+    Paper.set('vim', vim0);
+    paper.load(text0, path0 || '/tmp/x/a.txt');
+  }
+
   // ---- printing (js/print.js) ---------------------------------------------------------
   {
     const text0 = Paper.cm.getValue(), path0 = Paper.file.path, syn0 = Paper.settings.syntax;

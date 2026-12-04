@@ -43,13 +43,14 @@ paper.map('mod+shift+;', 'insertDate');
 
 | | |
 |---|---|
-| `paper.set(key, value)` | A setting: `vim`, `fontSize`, `fontFamily`, `textWidth` (`center` / `fill`), `lineNumbers`, `syntax`, `theme` (`system` / `light` / `dark`), `lightTheme` (`white` / `sepia` / `newsprint` / `mist`), `darkTheme` (`black` / `graphite` / `midnight` / `forest`). |
+| `paper.set(key, value)` | A setting: `vim`, `fontSize`, `fontFamily`, `textWidth` (`center` / `fill`), `lineNumbers`, `syntax`, `theme` (`system` / `light` / `dark`), `lightTheme` (`white` / `sepia` / `newsprint` / `mist`), `darkTheme` (`black` / `graphite` / `midnight` / `forest`), `autosave` (`off` / `focus` / `edit`, see below). |
 | `paper.get(key)` | Its current value. |
 | `paper.map(keys, command)` | Bind a shortcut to a command name or a function. |
 | `paper.unmap(keys)` | Remove a binding, a default one included. |
 | `paper.keymap()` | Every binding in effect, `{ combo: command }`. |
 | `paper.command(name, { title, run, state? })` | Define a command (or `paper.command(name, fn)`); with a title it is listed in the palette. |
 | `paper.run(name)` | Run a command. |
+| `paper.autocmd(events, fn)` | vim's `autocmd`: run `fn` on these events (a name or a list): `FocusGained`, `FocusLost`, `InsertEnter`, `InsertLeave`, `TextChanged` (outside insert mode), `TextChangedI` (insert mode, or vim off), `BufWritePost`. |
 | `paper.commands()` | All command names. |
 | `paper.notify(text)` | A message at the bottom of the window. |
 | `paper.vim.map(lhs, rhs, mode?)` / `noremap` / `unmap` | CodeMirror vim's `:map`; mode `normal`, `insert` or `visual` (default: normal and visual). |
@@ -57,6 +58,30 @@ paper.map('mod+shift+;', 'insertDate');
 | `paper.editor` | The CodeMirror 5 instance, for anything else. |
 | `paper.platform` | `'mac'` or `'linux'`. |
 | `paper.file` | `{ path, name, dir }` of the file in the window. |
+
+### Auto save
+
+vim has no built-in auto save; Paper offers both of the usual vim ways.
+
+The `autosave` setting (`:set autosave=edit`, the palette's **Auto Save**, or
+`paper.set('autosave', 'edit')`):
+
+| | |
+|---|---|
+| `off` | the default |
+| `focus` | write when the window loses focus (`autocmd FocusLost * wall`); `:q` writes first instead of refusing (`'autowriteall'`) |
+| `edit` | also on leaving insert mode and after each normal-mode change (like vim-auto-save); with vim off, a second after you stop typing |
+
+Or your own rules with `paper.autocmd` and `:update` (write only if changed):
+
+```js
+paper.autocmd(['InsertLeave', 'TextChanged'], () => paper.run('update'));
+paper.autocmd('BufWritePost', () => paper.notify('saved'));
+```
+
+Automatic writes are quiet and only for files that have a name (an Untitled
+window never pops up a save dialog by itself). They write the file itself:
+Paper keeps no swap or backup copies.
 
 ### Keys
 

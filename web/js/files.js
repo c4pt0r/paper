@@ -9,14 +9,27 @@
   // it captured, so edits made while the host is writing stay "dirty".
   let saving = null;
 
-  function save({ path = '', quit = false, saveAs = false } = {}) {
+  // quiet: an automatic write (js/autosave.js), without the "written" message
+  function save({ path = '', quit = false, saveAs = false, quiet = false } = {}) {
     const text = cm.getValue();
-    saving = { text, gen: cm.changeGeneration(true) };
+    saving = { text, gen: cm.changeGeneration(true), quiet };
     Host.post({ type: 'save', text, path, quit, saveAs });
   }
+  /** The host could not write (paper.error): nothing is in flight any more. */
+  Paper.saveFailed = () => { saving = null; };
 
+  const autosaving = () => Paper.settings.autosave === 'focus' || Paper.settings.autosave === 'edit';
+  /** Auto save: write quietly if there are changes, a file name, and no write in flight. */
+  Paper.autosave = () => {
+    if (!Paper.isDirty() || !Paper.file.path || saving) return false;
+    save({ quiet: true });
+    return true;
+  };
+
+  // with auto save on, closing writes first (vim's 'autowriteall') instead of refusing
   const unlessDirty = (p, fn) => {
-    if (Paper.isDirty() && !bang(p)) Paper.notify(Paper.E37);
+    if (Paper.isDirty() && !bang(p) && autosaving() && Paper.file.path) save({ quit: true, quiet: true });
+    else if (Paper.isDirty() && !bang(p)) Paper.notify(Paper.E37);
     else fn();
   };
 
@@ -27,6 +40,8 @@
   Paper.define('saveAs', { title: 'Save As…', group: 'File', run: () => save({ saveAs: true }) });
   Paper.define('close', { title: 'Close Window', group: 'File', run: host('close') });
   Paper.define('saveAndClose', () => save({ quit: true }));
+  // vim's :update: write only if there are changes
+  Paper.define('update', () => { if (Paper.isDirty()) save(); });
 
   // ⌘A: the whole document — in vim normal mode too (vim then shows it as a
   // visual selection, ready for y / d / an AI template); a focused text box
@@ -49,6 +64,7 @@
     else Host.post({ type: 'quit' });
   });
   V.defineEx('quit', 'q', (cm, p) => unlessDirty(p, () => Host.post({ type: 'quit' })));
+  V.defineEx('update', 'up', () => Paper.command('update'));
 
   // every window: the host runs one of these page commands in each of them
   Paper.define('saveIfDirty', () => { if (Paper.isDirty()) save(); });
@@ -83,6 +99,7 @@
     Paper.markClean(s.gen);
     const lines = s.text === '' ? 0 : s.text.split('\n').length - (s.text.endsWith('\n') ? 1 : 0);
     const bytes = new TextEncoder().encode(s.text).length;
-    Paper.notify(`"${Paper.file.name}" ${lines}L, ${bytes}B written`);
+    if (!s.quiet) Paper.notify(`"${Paper.file.name}" ${lines}L, ${bytes}B written`);
+    Paper.emit('autocmd:BufWritePost', { quiet: !!s.quiet });
   };
 })();

@@ -33,7 +33,7 @@
     load: (text, path) => Paper.load(text, path),
     setPath: (path) => Paper.setPath(path),
     saved: (path) => Paper.saved(path),
-    error: (msg) => Paper.notify(msg),
+    error: (msg) => { Paper.saveFailed(); Paper.notify(msg); },
     /** A setting changed in another window. */
     setting: (key, value) => Paper.set(key, value, { persist: false }),
     /** Menu item / shortcut, by command name (see web/menu.json). */

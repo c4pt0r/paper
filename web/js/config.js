@@ -6,6 +6,7 @@
   const { cm } = Paper;
   const Vim = () => CodeMirror.Vim;
   let userCommands = [];
+  let userAutocmds = [];   // [event, handler]
 
   const vimMode = (mode) => {
     if (mode === undefined || mode === 'normal' || mode === 'insert' || mode === 'visual') return mode;
@@ -32,6 +33,20 @@
       userCommands.push(name);
     },
     run: (name) => Paper.command(name),
+    /** vim's autocmd: run fn on these events (a name or a list), e.g. ['InsertLeave', 'TextChanged']. */
+    autocmd(events, fn) {
+      const list = Array.isArray(events) ? events : String(events).split(',').map((e) => e.trim());
+      if (typeof fn !== 'function') throw new Error('autocmd: needs a function');
+      for (const ev of list) {
+        if (!Paper.autocmdEvents.includes(ev))
+          throw new Error(`autocmd: unknown event "${ev}" (${Paper.autocmdEvents.join(', ')})`);
+        const handler = (...args) => {
+          try { fn(...args); } catch (e) { Paper.notify(`init.js autocmd ${ev}: ${(e && e.message) || e}`); console.error(e); }
+        };
+        Paper.on('autocmd:' + ev, handler);
+        userAutocmds.push([ev, handler]);
+      }
+    },
     commands: () => Object.keys(Paper.commands).sort(),
     notify: (msg) => Paper.notify(String(msg)),
     vim: {
@@ -89,6 +104,8 @@
     try { Vim().mapclear(); } catch (e) { /* nothing mapped */ }
     for (const n of userCommands) { delete Paper.commands[n]; delete Paper.info[n]; }
     userCommands = [];
+    for (const [ev, handler] of userAutocmds) Paper.off('autocmd:' + ev, handler);
+    userAutocmds = [];
   }
 
   Paper.config = {

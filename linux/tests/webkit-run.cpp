@@ -25,13 +25,13 @@ static void evaluated(GObject* src, GAsyncResult* res, gpointer) {
         finish(out, out.find("FAIL") != std::string::npos);
     }
     if (v) g_object_unref(v);
-    if (++tries > 150) {
+    if (++tries > 300) {
         webkit_web_view_evaluate_javascript(web,
             "(window.__errors || []).concat(['--- last results:'], (window.__out || []).slice(-4)).join('\\n')",
             -1, nullptr, nullptr, nullptr, [](GObject* src, GAsyncResult* res, gpointer) {
                 JSCValue* v = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(src), res, nullptr);
                 gchar* s = v ? jsc_value_to_string(v) : g_strdup("");
-                finish(std::string("FAIL no results after 15s (page crashed?)\n") + s, true);
+                finish(std::string("FAIL no results after 30s (page crashed?)\n") + s, true);
             }, nullptr);
         return;
     }

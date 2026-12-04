@@ -33,10 +33,11 @@
 
     /** Setting keys and defaults. The page owns these; the host only stores them. */
     defaults: { vim: true, fontSize: 15, fontFamily: '', textWidth: 'center', lineNumbers: false, syntax: false, theme: 'system',
-      lightTheme: 'white', darkTheme: 'black' },
+      lightTheme: 'white', darkTheme: 'black', autosave: 'off' },
     settings: {},
 
     on(event, fn) { (handlers[event] = handlers[event] || []).push(fn); },
+    off(event, fn) { handlers[event] = (handlers[event] || []).filter((f) => f !== fn); },
     emit(event, ...args) { (handlers[event] || []).forEach((fn) => fn(...args)); },
 
     notify(msg) {

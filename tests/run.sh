@@ -29,7 +29,7 @@ if [ "${1:-}" = "--webkit" ]; then
   exit $?
 fi
 "$CHROME" --headless=new --disable-gpu --no-first-run --user-data-dir="$TMP/profile" \
-  --allow-file-access-from-files --virtual-time-budget=3000 \
+  --allow-file-access-from-files --virtual-time-budget=10000 \
   --dump-dom "file://$TMP/web/test.html" 2>/dev/null \
   | python3 -c '
 import sys, re, html

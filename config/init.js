@@ -23,6 +23,7 @@
 // paper.set('theme', 'system');        // 'light' | 'dark' | 'system'
 // paper.set('lightTheme', 'sepia');    // white | sepia | newsprint | mist
 // paper.set('darkTheme', 'midnight');   // black | graphite | midnight | forest
+// paper.set('autosave', 'edit');       // off | focus (window loses focus) | edit (also after edits)
 // paper.set('lineNumbers', false);
 // paper.set('syntax', false);
 
@@ -38,6 +39,9 @@
 // paper.vim.noremap('H', '^');
 // paper.vim.noremap('L', '$');
 // paper.vim.ex('W', () => paper.run('save'));    // :W
+
+// ---- autocmds (vim's events: FocusLost, InsertLeave, TextChanged, BufWritePost, ...)
+// paper.autocmd(['InsertLeave', 'TextChanged'], () => paper.run('update'));   // save as you go
 
 // ---- your own commands (listed in the palette under "User")
 // paper.command('insertDate', {
