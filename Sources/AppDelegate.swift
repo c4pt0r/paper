@@ -77,12 +77,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     // MARK: windows
 
     @discardableResult
-    func newDocument() -> EditorWindow {
+    /// A new window; `folder`: the folder of the window it was asked from,
+    /// shown in its sidebar too (new files are saved there).
+    func newDocument(folder: URL? = nil) -> EditorWindow {
         let e = EditorWindow()
         e.onClose = { [weak self] closed in self?.editors.removeAll { $0 === closed } }
         editors.append(e)
+        if let folder { e.setFolder(folder) }
         e.show()
         return e
+    }
+
+    /// A sidebar renamed `from`: windows editing it (or a file inside it) follow.
+    func moved(from: URL, to: URL) {
+        editors.forEach { $0.moved(from: from, to: to) }
     }
 
     /// Open a file — or a folder, which shows the sidebar. `folder`: the
@@ -240,7 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// A shell command requested by a page (palette / ex), for its window.
     func runHostCommand(_ name: String, for window: NSWindow) {
         switch name {
-        case "new": newDocument()
+        case "new": newDocument(folder: (editors.first { $0.window == window } ?? current)?.folder)
         case "open": openDocument()
         case "close": window.performClose(nil)
         case "minimize": window.miniaturize(nil)
@@ -265,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc private func runCommand(_ sender: NSMenuItem) {
         guard let name = sender.representedObject as? String else { return }
         switch name {
-        case "new": newDocument()
+        case "new": newDocument(folder: current?.folder)
         case "open": openDocument()
         case "installCLI": Platform.installCLI()
         case "selectAll":

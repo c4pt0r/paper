@@ -21,21 +21,21 @@ web/                         portable — identical on every host
   js/search.js               ⌘F / n / N + match counter
   js/preview-pane.js         markdown preview (split / window)
   js/palette.js              ⌘P command palette (also ⌘O quick open lists)
-  js/sidebar.js              folder sidebar (⌘B) + quick open (⌘O)
+  js/sidebar.js              folder sidebar (⌘B): right-click menu, new / rename / trash, live refresh; quick open (⌘O)
   js/extensions.js           plugins and AI templates in the palette (docs/PLUGINS.md)
   js/config.js               runs ~/.paper/init.js, the user's config (docs/CONFIG.md)
   js/markdown.js             marked + DOMPurify renderer (shared)
   js/main.js                 window.paper — host-facing API, startup
   js/preview-page.js         window.preview — API of preview.html
 Sources/                     macOS shell (Swift, AppKit, WebKit)
-  Core.swift                 Foundation-only: Files, Settings (~/.paper/settings.json), OpenRequest, MenuSpec, Plugins, AIConfig, Workspace
+  Core.swift                 Foundation-only: Files, FileOps, Settings (~/.paper/settings.json), OpenRequest, MenuSpec, Plugins, AIConfig, Workspace
   Platform.swift             macOS-only hooks: IME, appearance, links, shortcut labels
   Web.swift                  web view + window plumbing, NavGuard, PageMessage
   EditorWindow.swift         one editor window; handles page messages
   PreviewWindow.swift        preview window
   AppDelegate.swift          lifecycle, menus from menu.json, settings fan-out
 linux/                       Linux shell (C++, GTK 4, WebKitGTK 6.0) — same structure
-  src/core.cpp               Files, Settings, MenuSpec, Plugins, AIConfig, Workspace (std + GLib)
+  src/core.cpp               Files, FileOps, Settings, MenuSpec, Plugins, AIConfig, Workspace (std + GLib)
   src/platform.cpp           IME (fcitx5 / ibus), GTK dark preference, links, fonts (Pango), CLI install
   src/web.cpp                web view, navigation guard, context menu, callJS
   src/editor_window.cpp      one editor window; handles page messages
@@ -75,10 +75,10 @@ Page → host: `Host.post({ type, ... })` (WebKit: `window.webkit.messageHandler
 | `ready` | | call `paper.init({ settings, shortcuts, extensions, fonts, keys, native, platform, config })`, then `paper.load` if a file is pending |
 | `dirty` | `dirty` | mark window edited |
 | `mode` | `mode` (vim) | IME hook (switch to ASCII outside insert mode) |
-| `save` | `text, path, quit, saveAs` | resolve path (or ask), write, then `paper.saved(path)` or `paper.error(msg)`; close if `quit` |
+| `save` | `text, path, quit, saveAs` | resolve path (relative: to the file's folder, else the window's folder; or ask, starting in that folder), write, then `paper.saved(path)` or `paper.error(msg)`; close if `quit` |
 | `quit` | | close window without asking |
 | `open` | `path` ('' = reload) | read file, `paper.load(text, path)` |
-| `new` | | new editor window |
+| `new` | | new editor window, on this window's folder if it has one (also the `new` menu command) |
 | `command` | `name` | shell command: `new open close minimize zoom fullscreen quit openPluginsFolder editAIConfig editSettings editConfig installCLI openFolder` |
 | `menu` | `command` | a native command from the page's keymap (one of `init.native`): run it like its menu item |
 | `keymap` | `keys` | `{ command: combo \| "" }` for the commands whose shortcut init.js changed: re-key those menu items (`""` = none), restore the others |
@@ -93,6 +93,10 @@ Page → host: `Host.post({ type, ... })` (WebKit: `window.webkit.messageHandler
 | `previewScroll` | `ratio` | `preview.scroll` |
 | `openLink` | `url` | open http(s)/mailto externally |
 | `openPath` | `path` | open a local file in Paper |
+| `fileOp` | `id, op, path, to` | sidebar file operation, only inside the window's folder: `newFile` / `newFolder` (fails if it exists; creates missing parents), `rename` to `to` (fails if `to` exists), `trash`; `paper.reply(id, true, { path })` (the resulting path) or `paper.reply(id, false, message)`. After a rename, every window editing that file (or a file inside a renamed folder) gets `paper.setPath(newPath)` |
+| `reveal` | `path` | select the file / folder in Finder (Linux: FileManager1 over D-Bus, else open its folder) |
+| `copyText` | `text` | put `text` on the clipboard |
+| `watchDirs` | `paths` | the directories the sidebar shows (replaces the previous set; `[]` = none): watch each, non-recursively, for entries added / removed / renamed, and call `paper.dirChanged(dir)` (coalesced, ~200 ms). Stop when the window closes |
 
 `init` fields: `keys` — default bindings `{ combo: command }` from menu.json
 (combos like `cmd+shift+p`, `ctrl+shift+p`; the page normalizes them, `cmd` =
@@ -102,7 +106,7 @@ the primary modifier); `native` — commands the page posts as `menu`;
 Host → editor page (`window.paper`): `init({settings, shortcuts, ...})`, `reloadConfig(config)`,
 `load(text, path)`, `setPath(path)`, `saved(path)`, `error(msg)`,
 `setting(key, value)`, `command(name)`, `setExtensions(ext)`,
-`pluginResult(id, ok, output)`, `reply(id, ok, data)` (answer to a `listDir` / `listFiles` request), `setFolder(path)` (a folder was opened in this window: show the sidebar), `windowFocused()`, `previewReady()`, `previewClosed()`, `focus()`.
+`pluginResult(id, ok, output)`, `reply(id, ok, data)` (answer to a `listDir` / `listFiles` request), `setFolder(path)` (a folder was opened in this window: show the sidebar), `dirChanged(path)` (a watched directory changed), `windowFocused()`, `previewReady()`, `previewClosed()`, `focus()`.
 
 Host → preview page (`window.preview`): `init({settings})`,
 `update(text, dir)`, `scroll(ratio)`, `setting(key, value)`; it posts

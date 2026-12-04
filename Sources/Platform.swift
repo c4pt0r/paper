@@ -59,6 +59,16 @@ enum Platform {
         NSWorkspace.shared.open(url)
     }
 
+    /// Select a file or folder in a Finder window.
+    static func revealItem(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    static func copyText(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     // MARK: command-line tool
 
     /// Symlink the bundled `paper` script into a directory on the user's PATH:

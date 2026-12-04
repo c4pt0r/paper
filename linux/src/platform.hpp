@@ -22,6 +22,9 @@ std::string accelerator(const std::vector<std::string>& mods, const std::string&
 std::string keyCombo(const std::vector<std::string>& mods, const std::string& key);
 /// Show a folder in the file manager.
 void reveal(const fs::path& p);
+/// Select a file or folder in the file manager (FileManager1 over D-Bus, else
+/// open its folder).
+void revealItem(const fs::path& p);
 void noteRecent(const fs::path& p);
 /// Symlink this binary as ~/.local/bin/paper, then report in `parent`.
 void installCLI(GtkWindow* parent);

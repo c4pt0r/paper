@@ -83,12 +83,17 @@ std::shared_ptr<EditorWindow> App::current() {
     return editors.empty() ? nullptr : editors.back();
 }
 
-std::shared_ptr<EditorWindow> App::newDocument() {
+std::shared_ptr<EditorWindow> App::newDocument(const std::optional<fs::path>& folder) {
     auto e = std::make_shared<EditorWindow>();
     e->init();
     editors.push_back(e);
+    if (folder) e->setFolder(*folder);
     e->show();
     return e;
+}
+
+void App::moved(const fs::path& from, const fs::path& to) {
+    for (auto& e : editors) e->moved(from, to);
 }
 
 void App::removeEditor(EditorWindow* e) {
@@ -208,7 +213,11 @@ void App::applyKeymap(const json& keys) {
 // ---- commands -------------------------------------------------------------------
 
 void App::runHostCommand(const std::string& name, GtkWindow* window) {
-    if (name == "new") newDocument();
+    if (name == "new") {
+        auto* e = window ? static_cast<EditorWindow*>(g_object_get_data(G_OBJECT(window), "paper-editor")) : nullptr;
+        if (!e) if (auto cur = current()) e = cur.get();
+        newDocument(e ? e->folder : std::nullopt);
+    }
     else if (name == "open") openDocument(window);
     else if (name == "close") {
         auto* e = window ? static_cast<EditorWindow*>(g_object_get_data(G_OBJECT(window), "paper-editor")) : nullptr;

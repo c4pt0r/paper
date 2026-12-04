@@ -69,7 +69,7 @@ paper.map('mod+shift+;', 'insertDate');
 ### Commands
 
 Anything in the palette, by name: `save`, `saveAs`, `new`, `open`, `quickOpen`,
-`openFolder`, `close`, `quit`, `palette`, `sidebar`, `find`, `findNext`,
+`openFolder`, `newFile`, `newFolder`, `close`, `quit`, `palette`, `sidebar`, `find`, `findNext`,
 `findPrev`, `previewSplit`, `previewWindow`, `fontBigger`, `fontSmaller`,
 `fontReset`, `lineNumbers`, `syntax`, `vim`, `toggleTheme`, `theme`, `fullscreen`,
 plugin commands (`plugin:<id>`), AI templates (`ai:<id>`) … `paper.commands()`

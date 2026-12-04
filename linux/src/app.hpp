@@ -15,7 +15,10 @@ public:
     void startup();
     /// Editor that menu commands go to (the active window's, else the last).
     std::shared_ptr<EditorWindow> current();
-    std::shared_ptr<EditorWindow> newDocument();
+    /// `folder`: the folder of the window it was asked from (its sidebar too).
+    std::shared_ptr<EditorWindow> newDocument(const std::optional<fs::path>& folder = std::nullopt);
+    /// A sidebar renamed `from`: windows editing it (or a file inside it) follow.
+    void moved(const fs::path& from, const fs::path& to);
     void openFile(const fs::path& p, const std::optional<fs::path>& folder = std::nullopt);
     void openFolder(const fs::path& dir);
     void removeEditor(EditorWindow* e);

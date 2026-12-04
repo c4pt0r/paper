@@ -11,7 +11,7 @@
 // pageup, pagedown. Examples: "mod+k", "mod+shift+p", "alt+x", "f5".
 //
 // Commands are the names in the palette's menus: save, saveAs, quickOpen,
-// palette, sidebar, find, findNext, previewSplit, previewWindow, toggleTheme,
+// palette, sidebar, newFile, newFolder, find, findNext, previewSplit, previewWindow, toggleTheme,
 // fontBigger, fontSmaller, lineNumbers, syntax, vim, new, close, quit, ...
 // (paper.commands() lists them all.)
 

@@ -17,13 +17,60 @@ enum Files {
     }
 
     /// Resolve a path typed in an ex command (`:w foo`, `:e ~/x`): `~` expands,
-    /// relative paths are relative to the current file's folder (else home).
-    static func resolve(_ path: String, relativeTo file: URL?) -> URL {
+    /// relative paths are relative to the current file's folder (else the
+    /// window's folder, else home).
+    static func resolve(_ path: String, relativeTo file: URL?, folder: URL? = nil) -> URL {
         let expanded = (path as NSString).expandingTildeInPath
         if expanded.hasPrefix("/") { return URL(fileURLWithPath: expanded).standardizedFileURL }
-        let base = file?.deletingLastPathComponent()
+        let base = file?.deletingLastPathComponent() ?? folder
             ?? FileManager.default.homeDirectoryForCurrentUser
         return base.appendingPathComponent(expanded).standardizedFileURL
+    }
+}
+
+/// The sidebar's file operations (`fileOp` messages), confined to the
+/// window's folder.
+enum FileOps {
+    struct Failure: LocalizedError {
+        let errorDescription: String?
+        init(_ m: String) { errorDescription = m }
+    }
+
+    /// op: newFile | newFolder | rename (to `to`) | trash. Returns the resulting path.
+    static func run(_ op: String, path raw: String, to rawTo: String, in folder: URL?) throws -> URL {
+        guard let folder else { throw Failure("no folder is open in this window") }
+        let fm = FileManager.default
+        // lexical only: standardizedFileURL maps /private/tmp to /tmp only for paths that exist
+        let root = folder.standardized.path
+        let path = URL(fileURLWithPath: raw).standardized
+        let within = { (u: URL) in u.path.hasPrefix(root + "/") }
+        guard within(path) else { throw Failure("not inside \(folder.lastPathComponent): \(raw)") }
+        let name = path.lastPathComponent
+        switch op {
+        case "newFile", "newFolder":
+            if fm.fileExists(atPath: path.path) { throw Failure("\"\(name)\" already exists") }
+            if op == "newFolder" {
+                try fm.createDirectory(at: path, withIntermediateDirectories: true)
+            } else {
+                try fm.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
+                guard fm.createFile(atPath: path.path, contents: Data()) else { throw Failure("can't create \"\(name)\"") }
+            }
+            return path
+        case "rename":
+            let to = URL(fileURLWithPath: rawTo).standardized
+            guard within(to) else { throw Failure("not inside \(folder.lastPathComponent): \(rawTo)") }
+            // a case-only rename sees itself on a case-insensitive volume
+            if fm.fileExists(atPath: to.path) && to.path.lowercased() != path.path.lowercased() {
+                throw Failure("\"\(to.lastPathComponent)\" already exists")
+            }
+            try fm.moveItem(at: path, to: to)
+            return to
+        case "trash":
+            try fm.trashItem(at: path, resultingItemURL: nil)
+            return path
+        default:
+            throw Failure("unknown file operation: \(op)")
+        }
     }
 }
 

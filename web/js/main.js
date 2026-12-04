@@ -50,6 +50,8 @@
     /** A folder was opened in this window: show it in the sidebar. */
     setFolder: (path) => Paper.setFolder(path),
     windowFocused: () => Paper.emit('windowFocused'),
+    /** A watched directory (see the watchDirs message) changed: re-list it. */
+    dirChanged: (path) => Paper.dirChanged(path),
   };
 
   // apply defaults so the page is consistent before the host's init()

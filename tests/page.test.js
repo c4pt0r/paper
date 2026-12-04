@@ -12,6 +12,25 @@
     posts.push(m);
     if (m.type === 'listDir') setTimeout(() => paper.reply(m.id, true, { path: m.path || '/r', entries: fakeFS[m.path || '/r'] || [] }));
     if (m.type === 'listFiles') setTimeout(() => paper.reply(m.id, true, { root: m.root, files: ['README.md', 'src/lib.rs', 'src/main.rs'], truncated: false }));
+    if (m.type === 'fileOp') setTimeout(() => {
+      const split = (p) => [p.slice(0, p.lastIndexOf('/')), p.slice(p.lastIndexOf('/') + 1)];
+      const [dir, name] = split(m.path);
+      const list = fakeFS[dir] || (fakeFS[dir] = []);
+      if (m.op === 'newFile' || m.op === 'newFolder') {
+        if (list.some((e) => e.name === name)) return paper.reply(m.id, false, `"${name}" already exists`);
+        list.push({ name, dir: m.op === 'newFolder' });
+        if (m.op === 'newFolder') fakeFS[m.path] = [];
+        return paper.reply(m.id, true, { path: m.path });
+      }
+      const i = list.findIndex((e) => e.name === name);
+      if (m.op === 'trash') { list.splice(i, 1); return paper.reply(m.id, true, { path: m.path }); }
+      if (m.op === 'rename') {
+        const [, to] = split(m.to);
+        list[i] = { ...list[i], name: to };
+        if (fakeFS[m.path]) { fakeFS[m.to] = fakeFS[m.path]; delete fakeFS[m.path]; }
+        return paper.reply(m.id, true, { path: m.to });
+      }
+    });
   };
   const pal = document.getElementById('palette');
   const input = pal.querySelector('input');
@@ -221,8 +240,83 @@
     posts.length = 0;
     type('readme'); key('Enter');
     ok(pal.hidden && posts.some((m) => m.type === 'open' && m.path === '/r/README.md'), 'Enter opens the file');
+    // the host watches the folder and the expanded directories
+    const lastWatch = () => posts.filter((m) => m.type === 'watchDirs').pop();
+    posts.length = 0;
+    paper.setFolder('/r'); await settle();   // reveals the current file: src expanded
+    ok(lastWatch() && lastWatch().paths.join('|') === '/r|/r/src', 'watchDirs: the folder + expanded dirs (' + (lastWatch() && lastWatch().paths.join('|')) + ')');
+    // a file appears elsewhere (another app, iCloud): dirChanged re-lists that dir
+    fakeFS['/r/src'].push({ name: 'synced.rs', dir: false });
+    paper.dirChanged('/r/src'); await settle();
+    ok(sbRows().includes('synced.rs'), 'dirChanged -> new file shown');
+    // context menu on a file
+    const menu = document.getElementById('sb-menu');
+    const items = () => [...menu.querySelectorAll('.item')].map((i) => i.textContent);
+    const ctx = (row) => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 80 })); };
+    const RV = Paper.platform === 'mac' ? 'Reveal in Finder' : 'Show in File Manager';
+    const rowOf = (name) => [...sb().querySelectorAll('.sb-row')].find((r) => r.textContent.replace(/^[▸▾]/, '') === name);
+    ctx(rowOf('lib.rs'));
+    ok(!menu.hidden && items().join('|') === 'Open|Open in New Window|New File…|New Folder…|Rename…|Move to Trash|' + RV + '|Copy Path',
+       'file context menu (' + items().join('|') + ')');
+    ok(rowOf('lib.rs').classList.contains('target'), 'right-clicked row marked');
+    const pick = (t) => [...menu.querySelectorAll('.item')].find((i) => i.textContent === t).click();
+    posts.length = 0;
+    pick('Copy Path');
+    ok(menu.hidden && posts.some((m) => m.type === 'copyText' && m.text === '/r/src/lib.rs'), 'Copy Path -> copyText');
+    ctx(rowOf('lib.rs')); pick(RV);
+    ok(posts.some((m) => m.type === 'reveal' && m.path === '/r/src/lib.rs'), 'Reveal -> reveal');
+    // empty area: the folder itself, no rename / trash
+    sb().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 400 }));
+    ok(items().join('|') === 'New File…|New Folder…|' + RV + '|Copy Path|Refresh', 'empty-area menu (' + items().join('|') + ')');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    ok(menu.hidden, 'Esc closes the menu');
+    // New File… in a folder: inline field, Enter creates and opens it
+    ctx(rowOf('src')); pick('New File…'); await settle();
+    let field = sb().querySelector('.sb-input');
+    ok(field && document.activeElement === field && field.closest('.sb-row').style.paddingLeft === '26px', 'New File: inline field inside src');
+    posts.length = 0;
+    field.value = 'new.md';
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle();
+    ok(posts.some((m) => m.type === 'fileOp' && m.op === 'newFile' && m.path === '/r/src/new.md'), 'Enter -> fileOp newFile');
+    ok(sbRows().includes('new.md') && !sb().querySelector('.sb-input'), 'new file listed, field gone');
+    ok(posts.some((m) => m.type === 'open' && m.path === '/r/src/new.md'), 'new file opened (clean document)');
+    // a name that exists: the host's error is shown
+    ctx(rowOf('src')); pick('New File…'); await settle();
+    field = sb().querySelector('.sb-input'); field.value = 'lib.rs';
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle();
+    ok(/already exists/.test(document.body.textContent), 'existing name -> error shown (' + [...document.querySelectorAll('.CodeMirror-notification')].map((n) => n.textContent).join(' / ') + ')');
+    // Escape cancels
+    ctx(rowOf('src')); pick('New Folder…'); await settle();
+    posts.length = 0;
+    sb().querySelector('.sb-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle();
+    ok(!sb().querySelector('.sb-input') && !posts.some((m) => m.type === 'fileOp'), 'Esc cancels the field');
+    // a host refresh while the field is open doesn't destroy it
+    ctx(rowOf('src')); pick('New Folder…'); await settle();
+    field = sb().querySelector('.sb-input'); field.value = 'do';
+    paper.dirChanged('/r/src'); await settle();
+    ok(sb().querySelector('.sb-input') === field && field.value === 'do', 'dirChanged keeps the open field');
+    field.value = 'docs';
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle();
+    ok(sbRows().includes('docs') && lastWatch().paths.includes('/r/src/docs'), 'new folder listed, expanded and watched');
+    // Rename…: field prefilled, stem selected
+    ctx(rowOf('synced.rs')); pick('Rename…'); await settle();
+    field = sb().querySelector('.sb-input');
+    ok(field.value === 'synced.rs' && field.selectionStart === 0 && field.selectionEnd === 6, 'rename: name prefilled, stem selected');
+    posts.length = 0;
+    field.value = 'moved.rs';
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await settle();
+    ok(posts.some((m) => m.type === 'fileOp' && m.op === 'rename' && m.path === '/r/src/synced.rs' && m.to === '/r/src/moved.rs'), 'rename -> fileOp rename');
+    ok(sbRows().includes('moved.rs') && !sbRows().includes('synced.rs'), 'renamed in the tree');
+    // Move to Trash
+    ctx(rowOf('moved.rs')); pick('Move to Trash'); await settle();
+    ok(posts.some((m) => m.type === 'fileOp' && m.op === 'trash' && m.path === '/r/src/moved.rs') && !sbRows().includes('moved.rs'), 'trash -> gone');
+    // palette: New File in Folder… only with a folder
+    ok(Paper.info.newFile.when(), 'New File in Folder… offered with a folder');
     // without a folder: root from the host (git root / file folder)
+    posts.length = 0;
     paper.setFolder(''); await settle();
+    ok(lastWatch() && lastWatch().paths.length === 0, 'folder closed -> nothing watched');
+    ok(!Paper.info.newFile.when(), 'New File in Folder… hidden without a folder');
     ok(!html.classList.contains('sidebar'), 'folder closed -> sidebar gone');
     posts.length = 0;
     Paper.command('quickOpen'); await settle();

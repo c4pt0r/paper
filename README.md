@@ -16,7 +16,10 @@ toolbars, all from ⌘P (2.5× speed):
 - **Vim** (CodeMirror 5's vim keymap), switchable off; the input method
   switches to ASCII in normal mode.
 - **⌘P command palette** (Ctrl+P on Linux): every command and setting in one fuzzy list.
-- **⌘O go to file**, **sidebar** when you open a folder (`paper ~/project`).
+- **⌘O go to file**, **sidebar** when you open a folder (`paper ~/project`):
+  right-click for new file / folder, rename, move to trash, reveal, copy path;
+  it follows changes made elsewhere (another app, iCloud / Dropbox sync), and
+  ⌘N in that window opens a new one on the same folder.
 - **Markdown preview** for any file, side by side or in its own window.
 - **AI**: Ask AI (with or without a selection) and your own templates, with
   OpenAI / Claude API / `claude` CLI providers — `~/.paper/ai.json`.

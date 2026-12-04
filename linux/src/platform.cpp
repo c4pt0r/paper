@@ -129,6 +129,26 @@ void Platform::reveal(const fs::path& p) {
     g_free(uri);
 }
 
+void Platform::revealItem(const fs::path& p) {
+    gchar* uri = g_filename_to_uri(p.c_str(), nullptr, nullptr);
+    if (!uri) return;
+    GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+    if (!bus) { g_free(uri); return reveal(p.parent_path()); }
+    const gchar* uris[] = {uri, nullptr};
+    auto* parent = new fs::path(p.parent_path());
+    g_dbus_connection_call(bus, "org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
+                           "org.freedesktop.FileManager1", "ShowItems", g_variant_new("(^ass)", uris, ""),
+                           nullptr, G_DBUS_CALL_FLAGS_NONE, 3000, nullptr,
+                           [](GObject* src, GAsyncResult* res, gpointer d) {
+                               std::unique_ptr<fs::path> parent(static_cast<fs::path*>(d));
+                               GVariant* r = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, nullptr);
+                               if (r) g_variant_unref(r);
+                               else reveal(*parent);   // no FileManager1 service
+                           }, parent);
+    g_object_unref(bus);
+    g_free(uri);
+}
+
 void Platform::noteRecent(const fs::path& p) {
     gchar* uri = g_filename_to_uri(p.c_str(), nullptr, nullptr);
     if (uri) gtk_recent_manager_add_item(gtk_recent_manager_get_default(), uri);

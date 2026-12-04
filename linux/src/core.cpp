@@ -93,11 +93,59 @@ void Files::write(const std::string& text, const fs::path& p) {
     }
 }
 
-fs::path Files::resolve(const std::string& path, const std::optional<fs::path>& file) {
+fs::path Files::resolve(const std::string& path, const std::optional<fs::path>& file,
+                        const std::optional<fs::path>& folder) {
     fs::path e = expandTilde(path);
     if (e.is_absolute()) return standardized(e);
-    fs::path base = file ? file->parent_path() : homeDir();
+    fs::path base = file ? file->parent_path() : folder ? *folder : homeDir();
     return standardized(base / e);
+}
+
+// ---- FileOps --------------------------------------------------------------------
+
+fs::path FileOps::run(const std::string& op, const std::string& raw, const std::string& rawTo,
+                      const std::optional<fs::path>& folder) {
+    using std::runtime_error;
+    if (!folder) throw runtime_error("no folder is open in this window");
+    std::string root = standardized(*folder).string();
+    auto within = [&](const fs::path& p) { return p.string().rfind(root + "/", 0) == 0; };
+    fs::path path = standardized(raw);
+    if (!within(path)) throw runtime_error("not inside " + folder->filename().string() + ": " + raw);
+    std::string name = path.filename().string();
+    std::error_code ec;
+    if (op == "newFile" || op == "newFolder") {
+        if (fs::exists(fs::symlink_status(path, ec))) throw runtime_error("\"" + name + "\" already exists");
+        if (op == "newFolder") {
+            if (!fs::create_directories(path, ec) || ec) throw runtime_error("can't create \"" + name + "\": " + ec.message());
+        } else {
+            fs::create_directories(path.parent_path(), ec);
+            if (ec) throw runtime_error("can't create \"" + name + "\": " + ec.message());
+            std::ofstream f(path, std::ios::binary);
+            if (!f) throw runtime_error("can't create \"" + name + "\"");
+        }
+        return path;
+    }
+    if (op == "rename") {
+        fs::path to = standardized(rawTo);
+        if (!within(to)) throw runtime_error("not inside " + folder->filename().string() + ": " + rawTo);
+        if (fs::exists(fs::symlink_status(to, ec))) throw runtime_error("\"" + to.filename().string() + "\" already exists");
+        fs::rename(path, to, ec);
+        if (ec) throw runtime_error("can't rename \"" + name + "\": " + ec.message());
+        return to;
+    }
+    if (op == "trash") {
+        GFile* f = g_file_new_for_path(path.c_str());
+        GError* err = nullptr;
+        bool ok = g_file_trash(f, nullptr, &err);
+        g_object_unref(f);
+        if (!ok) {
+            std::string msg = err ? err->message : "failed";
+            g_clear_error(&err);
+            throw runtime_error("can't move \"" + name + "\" to the Trash: " + msg);
+        }
+        return path;
+    }
+    throw runtime_error("unknown file operation: " + op);
 }
 
 // ---- Settings -------------------------------------------------------------------

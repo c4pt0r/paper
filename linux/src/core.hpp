@@ -27,8 +27,18 @@ namespace Files {
 /// A missing file reads as empty, like vim editing a new file.
 std::string read(const fs::path& p);           // throws std::runtime_error
 void write(const std::string& text, const fs::path& p);  // atomic; throws
-/// `~` expands; relative paths are relative to `file`'s folder (else home).
-fs::path resolve(const std::string& path, const std::optional<fs::path>& file);
+/// `~` expands; relative paths are relative to `file`'s folder (else
+/// `folder`, else home).
+fs::path resolve(const std::string& path, const std::optional<fs::path>& file,
+                 const std::optional<fs::path>& folder = std::nullopt);
+}
+
+/// The sidebar's file operations (`fileOp` messages), confined to `folder`.
+namespace FileOps {
+/// op: newFile | newFolder | rename (to `to`) | trash. Returns the resulting
+/// path; throws std::runtime_error with a message for the page.
+fs::path run(const std::string& op, const std::string& path, const std::string& to,
+             const std::optional<fs::path>& folder);
 }
 
 /// Page settings in $PAPER_HOME/settings.json; the page owns keys and defaults.

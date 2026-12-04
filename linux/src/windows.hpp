@@ -3,7 +3,9 @@
 #include "core.hpp"
 #include "web.hpp"
 #include <gtk/gtk.h>
+#include <map>
 #include <memory>
+#include <set>
 
 /// Standalone markdown preview (web/preview.html) for one editor.
 class PreviewWindow {
@@ -50,6 +52,8 @@ public:
     void open(const fs::path& file);
     void setFolder(const fs::path& dir);
     void extensionsChanged(const Extensions& ext);
+    /// A file or folder was renamed (sidebar): follow it if it is, or holds, this file.
+    void moved(const fs::path& from, const fs::path& to);
     void reloadConfig(const json& config);
     /// Ask to save if dirty, else close.
     void requestClose();
@@ -58,6 +62,12 @@ private:
     bool ready = false;
     bool closing = false;
     std::optional<std::string> pendingText;
+    /// Directories the sidebar shows (`watchDirs`), watched for added / removed entries.
+    std::map<std::string, GFileMonitor*> monitors;
+    std::vector<std::string> changedDirs;
+    guint flushSource = 0;
+    void watch(const std::vector<std::string>& paths);
+    void dirChanged(const std::string& dir);
     void setURL(const std::optional<fs::path>& u);
     void setDirty(bool d);
     void updateTitle();

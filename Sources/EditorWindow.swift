@@ -14,6 +14,9 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     private(set) var isDirty = false { didSet { window.isDocumentEdited = isDirty } }
     private var ready = false
     private var pendingText: String?
+    /// Directories the sidebar shows (`watchDirs`), watched for added / removed entries.
+    private var watchers: [String: DispatchSourceFileSystemObject] = [:]
+    private var changedDirs: [String] = []
     var onClose: ((EditorWindow) -> Void)?
 
     var isPristine: Bool { url == nil && !isDirty }
@@ -68,6 +71,49 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         if ready { web.call("paper.setFolder", folder!.path) }
     }
 
+    /// A file or folder was renamed (sidebar): follow it if it is, or holds, this file.
+    func moved(from: URL, to: URL) {
+        guard let u = url?.standardized else { return }
+        let f = from.path, p = u.path
+        guard p == f || p.hasPrefix(f + "/") else { return }
+        let np = URL(fileURLWithPath: to.path + p.dropFirst(f.count))
+        setURL(np)
+        web.call("paper.setPath", np.path)
+    }
+
+    // MARK: watching the sidebar's directories
+
+    private func watch(_ paths: [String]) {
+        let want = Set(paths)
+        for (p, s) in watchers where !want.contains(p) { s.cancel(); watchers[p] = nil }
+        for p in want where watchers[p] == nil {
+            let fd = Darwin.open(p, O_EVTONLY)
+            guard fd >= 0 else { continue }
+            let s = DispatchSource.makeFileSystemObjectSource(
+                fileDescriptor: fd, eventMask: [.write, .delete, .rename, .link], queue: .main)
+            s.setEventHandler { [weak self] in
+                MainActor.assumeIsolated { self?.dirChanged(p) }
+            }
+            s.setCancelHandler { Darwin.close(fd) }
+            s.resume()
+            watchers[p] = s
+        }
+    }
+
+    /// Coalesce bursts (a sync writes many files) into one re-list per directory.
+    private func dirChanged(_ p: String) {
+        if !changedDirs.contains(p) { changedDirs.append(p) }
+        guard changedDirs.count == 1 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let dirs = self.changedDirs
+                self.changedDirs = []
+                if self.ready { dirs.forEach { self.web.call("paper.dirChanged", $0) } }
+            }
+        }
+    }
+
     private func setURL(_ u: URL?) {
         url = u
         window.title = u?.lastPathComponent ?? folder?.lastPathComponent ?? "Untitled"
@@ -79,6 +125,7 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         guard let target else {
             let panel = NSSavePanel()
             panel.nameFieldStringValue = url?.lastPathComponent ?? "Untitled.txt"
+            if let dir = url?.deletingLastPathComponent() ?? folder { panel.directoryURL = dir }
             panel.beginSheetModal(for: window) { [weak self] resp in
                 guard resp == .OK, let u = panel.url else { return }
                 self?.save(text, to: u, thenClose: thenClose)
@@ -120,18 +167,18 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
             isDirty = m.bool("dirty")
         case "save":
             let path = m.string("path")
-            let target = m.bool("saveAs") ? nil : path.isEmpty ? url : Files.resolve(path, relativeTo: url)
+            let target = m.bool("saveAs") ? nil : path.isEmpty ? url : Files.resolve(path, relativeTo: url, folder: folder)
             save(m.string("text"), to: target, thenClose: m.bool("quit"))
         case "quit":
             isDirty = false
             window.close()
         case "open":
             let path = m.string("path")
-            if !path.isEmpty { open(Files.resolve(path, relativeTo: url)) }
+            if !path.isEmpty { open(Files.resolve(path, relativeTo: url, folder: folder)) }
             else if let u = url { open(u) }
             else { web.call("paper.error", "E32: No file name") }
         case "new":
-            app?.newDocument()
+            app?.newDocument(folder: folder)
         case "listDir":
             // path "" = the workspace root for `file` (or this window's file)
             let id = m.body["id"] as? Int ?? 0
@@ -175,6 +222,22 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
             Platform.openExternal(m.string("url"))
         case "openPath":
             app?.openFile(URL(fileURLWithPath: m.string("path")), folder: folder)
+        case "fileOp":
+            let id = m.body["id"] as? Int ?? 0
+            let op = m.string("op"), path = m.string("path")
+            do {
+                let result = try FileOps.run(op, path: path, to: m.string("to"), in: folder)
+                if op == "rename" { app?.moved(from: URL(fileURLWithPath: path).standardized, to: result) }
+                web.call("paper.reply", id, true, ["path": result.path])
+            } catch {
+                web.call("paper.reply", id, false, error.localizedDescription)
+            }
+        case "reveal":
+            Platform.revealItem(URL(fileURLWithPath: m.string("path")))
+        case "copyText":
+            Platform.copyText(m.string("text"))
+        case "watchDirs":
+            watch(m.body["paths"] as? [String] ?? [])
         default:
             break
         }
@@ -252,6 +315,7 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     }
 
     func windowWillClose(_ notification: Notification) {
+        watch([])
         closePreview()
         detachBridge(web)
         onClose?(self)

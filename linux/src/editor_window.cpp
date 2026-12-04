@@ -25,7 +25,10 @@ void EditorWindow::init() {
     loadPage(web, "index.html");
 }
 
-EditorWindow::~EditorWindow() { debugLog("EditorWindow freed"); }
+EditorWindow::~EditorWindow() {
+    watch({});
+    debugLog("EditorWindow freed");
+}
 
 void EditorWindow::show() {
     if (auto cur = App::shared().current(); cur && cur.get() != this) {
@@ -92,8 +95,8 @@ void EditorWindow::save(const std::string& text, const std::optional<fs::path>& 
     if (!target) {
         GtkFileDialog* dlg = gtk_file_dialog_new();
         gtk_file_dialog_set_initial_name(dlg, url ? url->filename().c_str() : "Untitled.txt");
-        if (url) {
-            GFile* dir = g_file_new_for_path(url->parent_path().c_str());
+        if (url || folder) {
+            GFile* dir = g_file_new_for_path((url ? url->parent_path() : *folder).c_str());
             gtk_file_dialog_set_initial_folder(dlg, dir);
             g_object_unref(dir);
         }
@@ -159,18 +162,18 @@ void EditorWindow::message(const json& m) {
     } else if (type == "save") {
         std::string path = str(m, "path");
         std::optional<fs::path> target;
-        if (!flag(m, "saveAs")) target = path.empty() ? url : std::optional<fs::path>(Files::resolve(path, url));
+        if (!flag(m, "saveAs")) target = path.empty() ? url : std::optional<fs::path>(Files::resolve(path, url, folder));
         save(str(m, "text"), target, flag(m, "quit"));
     } else if (type == "quit") {
         isDirty = false;
         forceClose();
     } else if (type == "open") {
         std::string path = str(m, "path");
-        if (!path.empty()) open(Files::resolve(path, url));
+        if (!path.empty()) open(Files::resolve(path, url, folder));
         else if (url) open(*url);
         else callJS(web, "paper.error", {"E32: No file name"});
     } else if (type == "new") {
-        app.newDocument();
+        app.newDocument(folder);
     } else if (type == "listDir") {
         // path "" = the workspace root for `file` (or this window's file)
         std::string path = str(m, "path"), file = str(m, "file");
@@ -216,7 +219,76 @@ void EditorWindow::message(const json& m) {
         Platform::openExternal(str(m, "url"));
     } else if (type == "openPath") {
         app.openFile(str(m, "path"), folder);
+    } else if (type == "fileOp") {
+        std::string op = str(m, "op"), path = str(m, "path");
+        try {
+            fs::path result = FileOps::run(op, path, str(m, "to"), folder);
+            if (op == "rename") app.moved(standardized(path), result);
+            callJS(web, "paper.reply", {num(m, "id"), true, {{"path", result.string()}}});
+        } catch (const std::exception& e) {
+            callJS(web, "paper.reply", {num(m, "id"), false, std::string(e.what())});
+        }
+    } else if (type == "reveal") {
+        Platform::revealItem(str(m, "path"));
+    } else if (type == "copyText") {
+        gdk_clipboard_set_text(gtk_widget_get_clipboard(GTK_WIDGET(window)), str(m, "text").c_str());
+    } else if (type == "watchDirs") {
+        std::vector<std::string> paths;
+        if (m.contains("paths") && m["paths"].is_array())
+            for (auto& p : m["paths"]) if (p.is_string()) paths.push_back(p.get<std::string>());
+        watch(paths);
     }
+}
+
+void EditorWindow::moved(const fs::path& from, const fs::path& to) {
+    if (!url) return;
+    std::string f = from.string(), p = standardized(*url).string();
+    if (p != f && p.rfind(f + "/", 0) != 0) return;
+    fs::path np = to.string() + p.substr(f.size());
+    setURL(np);
+    callJS(web, "paper.setPath", {np.string()});
+}
+
+// ---- watching the sidebar's directories -------------------------------------------
+
+void EditorWindow::watch(const std::vector<std::string>& paths) {
+    std::set<std::string> want(paths.begin(), paths.end());
+    for (auto it = monitors.begin(); it != monitors.end();) {
+        if (want.count(it->first)) { ++it; continue; }
+        g_signal_handlers_disconnect_by_data(it->second, this);
+        g_file_monitor_cancel(it->second);
+        g_object_unref(it->second);
+        it = monitors.erase(it);
+    }
+    if (want.empty() && flushSource) { g_source_remove(flushSource); flushSource = 0; changedDirs.clear(); }
+    for (auto& p : want) {
+        if (monitors.count(p)) continue;
+        GFile* f = g_file_new_for_path(p.c_str());
+        GFileMonitor* mon = g_file_monitor_directory(f, G_FILE_MONITOR_WATCH_MOVES, nullptr, nullptr);
+        g_object_unref(f);
+        if (!mon) continue;
+        g_object_set_data_full(G_OBJECT(mon), "paper-dir", g_strdup(p.c_str()), g_free);
+        g_signal_connect(mon, "changed", G_CALLBACK(+[](GFileMonitor* mon, GFile*, GFile*, GFileMonitorEvent ev, gpointer d) {
+            // entries added, removed or renamed; content changes don't alter the list
+            if (ev == G_FILE_MONITOR_EVENT_CHANGED || ev == G_FILE_MONITOR_EVENT_CHANGES_DONE_HINT ||
+                ev == G_FILE_MONITOR_EVENT_ATTRIBUTE_CHANGED) return;
+            static_cast<EditorWindow*>(d)->dirChanged(static_cast<const char*>(g_object_get_data(G_OBJECT(mon), "paper-dir")));
+        }), this);
+        monitors[p] = mon;
+    }
+}
+
+/// Coalesce bursts (a sync writes many files) into one re-list per directory.
+void EditorWindow::dirChanged(const std::string& dir) {
+    if (std::find(changedDirs.begin(), changedDirs.end(), dir) == changedDirs.end()) changedDirs.push_back(dir);
+    if (flushSource) return;
+    flushSource = g_timeout_add_once(200, [](gpointer d) {
+        auto* self = static_cast<EditorWindow*>(d);
+        self->flushSource = 0;
+        auto dirs = std::move(self->changedDirs);
+        self->changedDirs.clear();
+        if (self->ready) for (auto& p : dirs) callJS(self->web, "paper.dirChanged", {p});
+    }, this);
 }
 
 // ---- plugins --------------------------------------------------------------------
@@ -301,6 +373,7 @@ gboolean EditorWindow::onCloseRequest(GtkWindow*, gpointer d) {
         g_object_unref(a);
         return TRUE;
     }
+    self->watch({});
     self->closePreview();
     detachBridge(self->web);
     g_signal_handlers_disconnect_by_data(self->window, self);
