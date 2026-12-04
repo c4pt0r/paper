@@ -9,6 +9,9 @@ endif()
 if(NOT PAPER_VERSION)
   set(PAPER_VERSION ${PROJECT_VERSION})
 endif()
+# Installed command name. Distro packages use paper-editor: libpaper (cups,
+# ghostscript) already owns /usr/bin/paper.
+set(PAPER_BIN_NAME paper CACHE STRING "name of the installed paper command")
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET gtk4>=4.10 webkitgtk-6.0)
@@ -27,9 +30,10 @@ target_link_libraries(paper-webkit-run PRIVATE PkgConfig::DEPS)
 
 # share/paper holds what Paper.app keeps in Contents/Resources
 set(SHARE ${CMAKE_INSTALL_PREFIX}/share/paper)
-install(TARGETS paper DESTINATION bin)
+install(PROGRAMS $<TARGET_FILE:paper> DESTINATION bin RENAME ${PAPER_BIN_NAME})
 install(DIRECTORY ../web ../config DESTINATION share/paper)
 install(DIRECTORY ../plugins DESTINATION share/paper USE_SOURCE_PERMISSIONS)
 install(FILES keys.js DESTINATION share/paper/linux)
-install(FILES io.github.c4pt0r.Paper.desktop DESTINATION share/applications)
+configure_file(io.github.c4pt0r.Paper.desktop.in io.github.c4pt0r.Paper.desktop @ONLY)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/io.github.c4pt0r.Paper.desktop DESTINATION share/applications)
 install(FILES ../assets/icon.svg DESTINATION share/icons/hicolor/scalable/apps RENAME io.github.c4pt0r.Paper.svg)

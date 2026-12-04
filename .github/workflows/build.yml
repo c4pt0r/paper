@@ -1,10 +1,11 @@
 name: build
 
-# Every push / PR: universal Paper.app, page tests (Chrome + WebKit), zipped
-# app as a workflow artifact. A tag v* also publishes a GitHub Release.
+# Every push / PR: universal Paper.app, the Linux build, page tests (Chrome +
+# WebKit / WebKitGTK), and packages as workflow artifacts: macOS .zip/.dmg,
+# Linux .tar.gz/.deb, Arch .pkg.tar.zst. A tag v* also publishes a GitHub Release.
 on:
   push:
-    branches: [main]
+    branches: [main, linux]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -68,6 +69,8 @@ jobs:
           cat > notes.md <<'NOTES'
           ## Install
 
+          ### macOS
+
           1. Download `Paper-*-macOS.dmg`, open it and drag **Paper** onto **Applications**
              (or download the `.zip`, unzip, and move **Paper.app** to `/Applications`).
           2. The app is not notarized: the first time, right-click → **Open** (or run
@@ -75,6 +78,16 @@ jobs:
           3. Optional: Paper menu → **Install ‘paper’ Command in PATH…**
 
           Universal (Apple silicon + Intel), macOS 13 or later.
+
+          ### Linux (GTK 4 + WebKitGTK 6.0)
+
+          - Debian / Ubuntu 24.04+: `sudo apt install ./paper-editor_*.deb`
+          - Arch: `sudo pacman -U paper-editor-*.pkg.tar.zst`
+          - Other: unpack `Paper-*-linux-*.tar.gz` into `/usr/local` (or `~/.local`).
+
+          The packages install the command as `paper-editor` (libpaper already owns
+          `/usr/bin/paper`); for a `paper` command, use the palette → **Install ‘paper’
+          Command in PATH…** (links `~/.local/bin/paper`).
           NOTES
           gh release create "$GITHUB_REF_NAME" Paper-*-macOS.zip Paper-*-macOS.dmg SHA256SUMS.txt \
             --title "Paper $GITHUB_REF_NAME" --notes-file notes.md --generate-notes
@@ -88,7 +101,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build libgtk-4-dev libwebkitgtk-6.0-dev \
-            nlohmann-json3-dev xvfb
+            nlohmann-json3-dev xvfb dpkg-dev
 
       - name: Version
         id: version
@@ -110,13 +123,23 @@ jobs:
           V="${{ steps.version.outputs.version }}"
           DESTDIR="$PWD/pkg" cmake --install linux/build --prefix /usr/local
           tar -C pkg/usr/local -czf "Paper-$V-linux-$(uname -m).tar.gz" .
-          sha256sum Paper-*-linux-*.tar.gz | tee SHA256SUMS-linux.txt
+          linux/deb/build-deb.sh "$V"
+          dpkg-deb -I paper-editor_*.deb
+          dpkg-deb -c paper-editor_*.deb | grep -E 'bin/|applications/'
+          sha256sum Paper-*-linux-*.tar.gz paper-editor_*.deb | tee SHA256SUMS-linux.txt
+
+      - name: Install test (.deb)
+        run: |
+          sudo apt-get install -y ./paper-editor_*.deb
+          test -x /usr/bin/paper-editor && test -f /usr/share/paper/web/index.html
+          grep -q '^Exec=paper-editor ' /usr/share/applications/io.github.c4pt0r.Paper.desktop
 
       - uses: actions/upload-artifact@v4
         with:
           name: Paper-${{ steps.version.outputs.version }}-linux
           path: |
             Paper-*-linux-*.tar.gz
+            paper-editor_*.deb
             SHA256SUMS-linux.txt
 
       - name: Release
@@ -126,4 +149,51 @@ jobs:
         run: |
           # the macOS job creates the release; wait for it, then attach
           for i in $(seq 30); do gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && break; sleep 20; done
-          gh release upload "$GITHUB_REF_NAME" Paper-*-linux-*.tar.gz SHA256SUMS-linux.txt --clobber
+          gh release upload "$GITHUB_REF_NAME" Paper-*-linux-*.tar.gz paper-editor_*.deb SHA256SUMS-linux.txt --clobber
+
+  arch:
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - name: Dependencies
+        run: |
+          pacman -Syu --noconfirm --needed git github-cli cmake ninja gtk4 webkitgtk-6.0 nlohmann-json
+          useradd -m builder
+
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev.${GITHUB_RUN_NUMBER}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Package (makepkg)
+        run: |
+          chown -R builder "$GITHUB_WORKSPACE"
+          su builder -c "cd linux/arch && PAPER_VERSION='${{ steps.version.outputs.version }}' makepkg --noconfirm"
+          mv linux/arch/paper-editor-*.pkg.tar.zst .
+          pacman -Qip paper-editor-*.pkg.tar.zst
+          sha256sum paper-editor-*.pkg.tar.zst | tee SHA256SUMS-arch.txt
+
+      - name: Install test
+        run: |
+          pacman -U --noconfirm paper-editor-*.pkg.tar.zst
+          test -x /usr/bin/paper-editor && test -f /usr/share/paper/web/index.html
+          grep -q '^Exec=paper-editor ' /usr/share/applications/io.github.c4pt0r.Paper.desktop
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Paper-${{ steps.version.outputs.version }}-arch
+          path: |
+            paper-editor-*.pkg.tar.zst
+            SHA256SUMS-arch.txt
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          for i in $(seq 30); do gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 && break; sleep 20; done
+          gh release upload "$GITHUB_REF_NAME" paper-editor-*.pkg.tar.zst SHA256SUMS-arch.txt --clobber

@@ -44,6 +44,14 @@ linux/build.sh             # -> linux/build/paper (runs from the source tree)
 linux/build.sh --install   # ~/.local/bin/paper, ~/.local/share/paper, .desktop entry, icon
 ```
 
+Packages (from CI and each release; the command is `paper-editor` there,
+since libpaper already owns `/usr/bin/paper`):
+
+```sh
+linux/deb/build-deb.sh               # Debian / Ubuntu: paper-editor_<version>_<arch>.deb (needs dpkg-dev)
+(cd linux/arch && makepkg -si)       # Arch: builds and installs paper-editor
+```
+
 `paper file.md` hands files to the running instance (one per session, over
 D-Bus) and returns to the prompt; `paper -f` stays in the foreground.
 Shortcuts are the macOS ones with Ctrl for ⌘ (Ctrl+P palette, Ctrl+O go to
