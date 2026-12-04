@@ -202,3 +202,30 @@ html.sidebar #sidebar {
 #sb-menu .item { padding: 0 14px; white-space: nowrap; cursor: default; }
 #sb-menu .item:hover { background: var(--soft); }
 #sb-menu .sep { height: 1px; margin: 4px 0; background: var(--sel); }
+
+/* printing (js/print.js): only #print, black on white whatever the theme */
+#print { display: none; }
+@media print {
+  @page { margin: 16mm 15mm; }
+  :root { color-scheme: light !important; }   /* the page margins too, in a dark theme */
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  body > *:not(#print) { display: none !important; }
+  #print {
+    display: block;
+    color-scheme: light;
+    --paper: #ffffff; --ink: #000000; --faint: #8a8a8a;
+    --sel: rgba(0, 0, 0, 0.10); --soft: rgba(0, 0, 0, 0.05);
+    --k: #7a3e9d; --s: #2f7d4f; --c: #8a8a8a; --n: #b5531e;
+    --d: #1f5fa8; --t: #8a6d00; --m: #a33b3b;
+    color: var(--ink); background: var(--paper);
+  }
+  #print pre {
+    margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;
+    font-family: var(--font-family); font-size: 9.5pt; line-height: 1.45; tab-size: 4;
+  }
+  #print .md { font-size: 11pt; max-width: none; padding: 0; }
+  #print .md pre, #print .md code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  #print .md h1, #print .md h2, #print .md h3 { break-after: avoid; }
+  #print .md img, #print .md pre, #print .md table, #print .md blockquote { break-inside: avoid; }
+  #print .md a { color: inherit; }
+}

@@ -19,7 +19,10 @@
       "-",
       { "title": "Close", "command": "close", "key": "w" },
       { "title": "Save", "command": "save", "key": "s" },
-      { "title": "Save As…", "command": "saveAs", "key": "s", "mods": ["cmd", "shift"] }
+      { "title": "Save As…", "command": "saveAs", "key": "s", "mods": ["cmd", "shift"] },
+      "-",
+      { "title": "Print Preview", "command": "printPreview" },
+      { "title": "Print…", "command": "print" }
     ]},
     { "title": "Edit", "items": [
       { "title": "Cut", "command": "cut", "key": "x" },

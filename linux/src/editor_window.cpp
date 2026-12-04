@@ -167,6 +167,11 @@ void EditorWindow::message(const json& m) {
     } else if (type == "quit") {
         isDirty = false;
         forceClose();
+    } else if (type == "print") {   // js/print.js has laid the document out for print media
+        print(flag(m, "preview"));
+    } else if (type == "everyWindow") {   // :wa :wqa :xa :qa!: a page command in each editor window
+        auto all = app.editors;   // a copy: windows may close meanwhile
+        for (auto& e : all) e->command(str(m, "command"));
     } else if (type == "open") {
         std::string path = str(m, "path");
         if (!path.empty()) open(Files::resolve(path, url, folder));
@@ -342,6 +347,53 @@ void EditorWindow::closePreview() {
     if (!preview) return;
     preview->close();
     preview.reset();
+}
+
+// ---- printing -------------------------------------------------------------------
+
+/// The system print dialog, or (preview) a PDF in the temp folder opened in the
+/// default viewer. The page is already laid out for print media (js/print.js).
+void EditorWindow::print(bool preview) {
+    WebKitPrintOperation* op = webkit_print_operation_new(web);
+    std::weak_ptr<EditorWindow> weak = weak_from_this();
+    struct Job { std::weak_ptr<EditorWindow> self; std::string uri; };
+    auto* job = new Job{weak, ""};
+    if (preview) {
+        std::error_code ec;
+        fs::path dir = fs::path(g_get_tmp_dir()) / ("paper-print-" + std::string(g_get_user_name()));
+        fs::create_directories(dir, ec);
+        fs::path pdf = dir / ((url ? url->stem().string() : std::string("Untitled")) + ".pdf");
+        gchar* uri = g_filename_to_uri(pdf.c_str(), nullptr, nullptr);
+        job->uri = uri ? uri : "";
+        g_free(uri);
+        GtkPrintSettings* s = gtk_print_settings_new();
+        // the file backend's printer, by its (translated) name
+        gtk_print_settings_set_printer(s, g_dgettext("gtk40", "Print to File"));
+        gtk_print_settings_set(s, GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf");
+        gtk_print_settings_set(s, GTK_PRINT_SETTINGS_OUTPUT_URI, job->uri.c_str());
+        webkit_print_operation_set_print_settings(op, s);
+        g_object_unref(s);
+        GtkPageSetup* page = gtk_page_setup_new();
+        webkit_print_operation_set_page_setup(op, page);
+        g_object_unref(page);
+    }
+    g_signal_connect(op, "failed", G_CALLBACK(+[](WebKitPrintOperation*, GError* err, gpointer d) {
+        auto* job = static_cast<Job*>(d);
+        if (auto s = job->self.lock()) callJS(s->web, "paper.error", {std::string("Print failed: ") + (err ? err->message : "")});
+        job->uri.clear();   // nothing to open
+    }), job);
+    g_signal_connect(op, "finished", G_CALLBACK(+[](WebKitPrintOperation* op, gpointer d) {
+        std::unique_ptr<Job> job(static_cast<Job*>(d));
+        if (!job->uri.empty()) g_app_info_launch_default_for_uri(job->uri.c_str(), nullptr, nullptr);
+        g_object_unref(op);
+    }), job);
+    if (preview) {
+        webkit_print_operation_print(op);
+    } else if (webkit_print_operation_run_dialog(op, window) == WEBKIT_PRINT_OPERATION_RESPONSE_CANCEL) {
+        g_signal_handlers_disconnect_by_data(op, job);   // cancelled: nothing printed, nothing to wait for
+        delete job;
+        g_object_unref(op);
+    }
 }
 
 // ---- window ---------------------------------------------------------------------

@@ -78,5 +78,6 @@ private:
     void openPreview();
     void closePreview();
     void forceClose();
+    void print(bool preview);
     static gboolean onCloseRequest(GtkWindow*, gpointer);
 };

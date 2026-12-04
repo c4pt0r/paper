@@ -16,7 +16,8 @@ web/                         portable — identical on every host
   js/theme.js                'theme' -> data-theme; lightTheme / darkTheme -> data-palette
   js/core.js                 Paper runtime: events, settings, commands, dirty state
   js/keymap.js               shortcuts on every host: menu.json defaults + init.js maps, dispatch, labels
-  js/files.js                load/save, :w :q :e ...
+  js/files.js                load/save, :w :q :e ..., :wa :wqa :xa :qa (every window)
+  js/print.js                the document laid out for paper (#print), Print… / Print Preview
   js/view.js                 font size, line numbers, syntax, theme
   js/search.js               ⌘F / n / N + match counter
   js/preview-pane.js         markdown preview (split / window)
@@ -77,6 +78,8 @@ Page → host: `Host.post({ type, ... })` (WebKit: `window.webkit.messageHandler
 | `mode` | `mode` (vim) | IME hook (switch to ASCII outside insert mode) |
 | `save` | `text, path, quit, saveAs` | resolve path (relative: to the file's folder, else the window's folder; or ask, starting in that folder), write, then `paper.saved(path)` or `paper.error(msg)`; close if `quit` |
 | `quit` | | close window without asking |
+| `print` | `preview` | print the page (laid out for print media): the system print dialog, or (`preview`) a PDF in the temp folder opened in the default viewer |
+| `everyWindow` | `command` | run that page command in every editor window (`:wa` `:wqa` `:xa` `:qa!`) |
 | `open` | `path` ('' = reload) | read file, `paper.load(text, path)` |
 | `new` | | new editor window, on this window's folder if it has one (also the `new` menu command) |
 | `command` | `name` | shell command: `new open close minimize zoom fullscreen quit openPluginsFolder editAIConfig editSettings editConfig installCLI openFolder` |
@@ -142,7 +145,7 @@ page (see below), and `keymap` only updates the F10 menu's labels.
   dispatches them itself (`js/keymap.js`, with the user's init.js), and
   `linux/keys.js`, injected into every page, does the same for pages without
   that keymap (the preview). Both decide per key
-  press — vim keeps ^A ^F ^B in normal / visual mode and ^W ^U ^T ^D in insert
+  press — vim keeps ^A ^F ^B ^W in normal / visual mode and ^W ^U ^T ^D in insert
   mode (the editor page only), the palette and other
   text fields keep ^A ^N ^P ^J ^K ^Z ^Y, cut / copy / paste stay native.
   Everything else runs `Paper.command(name)`, or posts

@@ -19,10 +19,12 @@
     'pageup', 'pagedown', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
   // run by the host's editing commands, not the page; left alone on their default keys
   const EDITING = new Set(['cut', 'copy', 'paste']);
-  // vim keeps these unless the user maps them explicitly: in normal / visual
-  // mode ^A ^F ^B; in insert mode its editing keys (^W delete word, ^U delete
-  // to line start, ^T / ^D indent), even where Paper has a default (^W close)
-  const VIM = new Set(['ctrl+a', 'ctrl+f', 'ctrl+b']);
+  // vim keeps these unless the user maps them explicitly, even where Paper has
+  // a default (^W close): in normal / visual mode ^A ^F ^B and ^W (vim's window
+  // prefix: a reflex for vim users, not a reason to close the window); in
+  // insert mode its editing keys (^W delete word, ^U delete to line start,
+  // ^T / ^D indent)
+  const VIM = new Set(['ctrl+a', 'ctrl+f', 'ctrl+b', 'ctrl+w']);
   const VIM_INSERT = new Set(['ctrl+w', 'ctrl+u', 'ctrl+t', 'ctrl+d']);
   // text fields (the palette, find) keep these: editing and list navigation
   const FIELD = new Set(['ctrl+a', 'ctrl+n', 'ctrl+p', 'ctrl+j', 'ctrl+k', 'ctrl+z', 'ctrl+shift+z', 'ctrl+y']);

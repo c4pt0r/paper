@@ -14,13 +14,16 @@ toolbars, all from ⌘P (2.5× speed):
   black-on-white / white-on-black or one of six colour themes (Sepia,
   Newsprint, Mist, Graphite, Midnight, Forest), any installed font.
 - **Vim** (CodeMirror 5's vim keymap), switchable off; the input method
-  switches to ASCII in normal mode.
+  switches to ASCII in normal mode. `:w` `:wq` `:x` `:q` `:q!` `:e`, and for
+  every window `:wa` `:wqa` `:xa` `:qa` `:qa!`.
 - **⌘P command palette** (Ctrl+P on Linux): every command and setting in one fuzzy list.
 - **⌘O go to file**, **sidebar** when you open a folder (`paper ~/project`):
   right-click for new file / folder, rename, move to trash, reveal, copy path;
   it follows changes made elsewhere (another app, iCloud / Dropbox sync), and
   ⌘N in that window opens a new one on the same folder.
 - **Markdown preview** for any file, side by side or in its own window.
+- **Print** (File → Print…, Print Preview, `:hardcopy`): Markdown rendered,
+  code syntax-coloured, always black on white; Print Preview opens a PDF.
 - **AI**: Ask AI (with or without a selection) and your own templates, with
   OpenAI / Claude API / `claude` CLI providers — `~/.paper/ai.json`.
 - **Plugins**: any program that reads stdin and writes stdout, e.g. the
@@ -101,8 +104,10 @@ linux/deb/build-deb.sh               # Debian / Ubuntu: paper-editor_<version>_<
 D-Bus) and returns to the prompt; `paper -f` stays in the foreground.
 Shortcuts are the macOS ones with Ctrl for ⌘ (Ctrl+P palette, Ctrl+O go to
 file, Ctrl+S save …, F11 full screen); **F10** shows the menu. In vim normal
-mode Ctrl+A / Ctrl+F / Ctrl+B are vim's (increment, page down / up) — use
-the palette, `/` or `:` for select all, find and the sidebar there.
+mode Ctrl+A / Ctrl+F / Ctrl+B / Ctrl+W are vim's (increment, page down / up,
+nothing) and in insert mode Ctrl+W / U / T / D (delete word, delete to line
+start, indent) — use the palette, `/` or `:` for select all, find, the
+sidebar and closing (`:q`) there.
 In vim normal mode the input method switches to ASCII through
 `fcitx5-remote -c` or `ibus engine xkb:us::eng` (override with
 `PAPER_IME_ASCII="<command>"`, empty to disable).
