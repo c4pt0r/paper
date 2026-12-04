@@ -42,6 +42,46 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
     /// Menu / shortcut command handled by the page.
     func command(_ name: String) { web.call("paper.command", name) }
 
+    // MARK: printing
+
+    private var printPreviewURL: URL?
+
+    /// The system print panel (it has its own preview), or (preview) a PDF in
+    /// the temp folder opened in the default viewer. The page is already laid
+    /// out for print media (js/print.js).
+    func print(preview: Bool) {
+        let info = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
+        info.horizontalPagination = .fit
+        info.verticalPagination = .automatic
+        info.isHorizontallyCentered = false
+        info.isVerticallyCentered = false
+        printPreviewURL = nil
+        if preview {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("paper-print", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let name = url?.deletingPathExtension().lastPathComponent ?? "Untitled"
+            let pdf = dir.appendingPathComponent(name + ".pdf")
+            try? FileManager.default.removeItem(at: pdf)
+            info.jobDisposition = .save
+            info.dictionary().setObject(pdf, forKey: NSPrintInfo.AttributeKey.jobSavingURL.rawValue as NSString)
+            printPreviewURL = pdf
+        }
+        let op = web.printOperation(with: info)
+        op.jobTitle = url?.lastPathComponent ?? "Untitled"
+        op.showsPrintPanel = !preview
+        op.showsProgressPanel = false
+        op.view?.frame = web.bounds   // WKWebView's print view starts out empty
+        op.runModal(for: window, delegate: self,
+                    didRun: #selector(printed(_:success:contextInfo:)), contextInfo: nil)
+    }
+
+    @objc private func printed(_ op: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        guard let pdf = printPreviewURL else { return }
+        printPreviewURL = nil
+        if success { NSWorkspace.shared.open(pdf) }
+        else { web.call("paper.error", "Print preview failed") }
+    }
+
     /// A setting changed in another window.
     func setting(_ key: String, _ value: Any) {
         web.call("paper.setting", key, value)
@@ -125,6 +165,11 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         case "quit":
             isDirty = false
             window.close()
+        case "print":   // js/print.js has laid the document out for print media
+            print(preview: m.bool("preview"))
+        case "everyWindow":   // :wa :wqa :xa :qa!: a page command in each editor window
+            let name = m.string("command")
+            for e in app?.editors ?? [] { e.command(name) }
         case "open":
             let path = m.string("path")
             if !path.isEmpty { open(Files.resolve(path, relativeTo: url)) }

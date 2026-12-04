@@ -467,6 +467,65 @@
   posts.length = 0; key('Enter');
   ok(posts.some((m) => m.type === 'command' && m.name === 'editAIConfig'), 'Edit AI Config -> host');
 
+  // ---- :q :q! :wq and the every-window ones (:wa :wqa :xa :qa :qa!) ---------------
+  {
+    const ex = (c) => { posts.length = 0; CodeMirror.Vim.handleEx(Paper.cm, c); return posts.slice(); };
+    const text0 = Paper.cm.getValue();
+    Paper.cm.setValue('dirty');
+    ok(Paper.isDirty(), 'buffer dirty');
+    ok(!ex('q').some((m) => m.type === 'quit'), ':q refuses a dirty buffer');
+    ok(ex('q!').some((m) => m.type === 'quit'), ':q! closes without saving');
+    ok(ex('wq').some((m) => m.type === 'save' && m.quit === true && m.text === 'dirty'), ':wq saves, then closes');
+    const every = (c) => (ex(c).find((m) => m.type === 'everyWindow') || {}).command;
+    ok(every('wa') === 'saveIfDirty', ':wa -> every window saves');
+    ok(every('wqa') === 'saveIfDirtyAndClose' && every('xa') === 'saveIfDirtyAndClose', ':wqa / :xa -> every window saves and closes');
+    ok(every('qa!') === 'discardAndClose', ':qa! -> every window closes without saving');
+    ok(ex('qa').some((m) => m.type === 'command' && m.name === 'quit'), ':qa -> Quit (asks about unsaved windows)');
+    // what each window then does
+    const run = (c) => { posts.length = 0; Paper.command(c); return posts.slice(); };
+    ok(run('saveIfDirtyAndClose').some((m) => m.type === 'save' && m.quit), 'dirty window: save and close');
+    ok(run('discardAndClose').some((m) => m.type === 'quit'), 'discard: close');
+    paper.saved('/tmp/x/a.txt');
+    ok(!Paper.isDirty(), 'saved -> clean');
+    ok(run('saveIfDirty').length === 0, 'clean window: :wa writes nothing');
+    ok(run('saveIfDirtyAndClose').some((m) => m.type === 'quit'), 'clean window: :wqa just closes');
+    Paper.cm.setValue(text0);
+  }
+
+  // ---- printing (js/print.js) ---------------------------------------------------------
+  {
+    const text0 = Paper.cm.getValue(), path0 = Paper.file.path, syn0 = Paper.settings.syntax;
+    const root = document.getElementById('print');
+    ok(root && getComputedStyle(root).display === 'none', '#print hidden on screen');
+    paper.load('const x = 1; // one\n\tlet y = "two";', '/tmp/x/code.js');
+    Paper.set('syntax', true);
+    await Paper.print.prepare();
+    const pre = root.querySelector('pre');
+    ok(pre && pre.textContent === Paper.cm.getValue(), 'code: the whole text, as is');
+    ok(pre.querySelector('.cm-keyword') && pre.querySelector('.cm-comment') && pre.querySelector('.cm-string'), 'code: syntax-coloured when syntax is on');
+    Paper.set('syntax', false);
+    await Paper.print.prepare();
+    ok(!root.querySelector('pre span') && root.querySelector('pre').textContent === Paper.cm.getValue(), 'code: plain when syntax is off');
+    const long = Array.from({ length: 400 }, (_, i) => 'line ' + i).join('\n');
+    paper.load(long, '/tmp/x/long.txt');
+    await Paper.print.prepare();
+    ok(root.querySelector('pre').textContent.split('\n').length === 400, 'long file: every line (not only the rendered viewport)');
+    paper.load('# Title\n\nSome *text*.\n\n- a\n- b', '/tmp/x/notes.md');
+    await Paper.print.prepare();
+    ok(root.querySelector('.md h1') && root.querySelector('.md em') && root.querySelectorAll('.md li').length === 2, 'markdown: rendered');
+    posts.length = 0;
+    Paper.command('print'); await tick(); await tick();
+    ok(posts.some((m) => m.type === 'print' && m.preview === false), 'Print… -> host, system dialog');
+    posts.length = 0;
+    Paper.command('printPreview'); await tick(); await tick();
+    ok(posts.some((m) => m.type === 'print' && m.preview === true), 'Print Preview -> host, PDF');
+    posts.length = 0;
+    CodeMirror.Vim.handleEx(Paper.cm, 'ha'); await tick(); await tick();
+    ok(posts.some((m) => m.type === 'print' && m.preview === false), ':hardcopy prints');
+    Paper.set('syntax', syn0);
+    paper.load(text0, path0 || '/tmp/x/a.txt');
+  }
+
   // ---- window focus returns to an open ":" line, not past it ------------------------
   {
     while (!pal.hidden) key('Escape');
@@ -517,7 +576,7 @@
   ok(posts.some((m) => m.type === 'menu' && m.command === 'quit'), 'native command posted to the host');
   ok(!press('c', { ctrlKey: true }), 'copy on its default key stays native');
   ok(!press('b', { ctrlKey: true }), 'vim normal mode keeps ^B');
-  // vim insert mode keeps ^W (delete word); normal mode: Paper's close
+  // vim keeps ^W: delete word in insert mode, nothing in normal mode (not close)
   {
     const text0 = Paper.cm.getValue();
     Paper.cm.setValue('one two'); Paper.cm.setCursor({ line: 0, ch: 7 });
@@ -531,7 +590,11 @@
     ok(Paper.cm.getValue() === 'one ', 'insert mode: ^W deletes the word before the cursor (got ' + JSON.stringify(Paper.cm.getValue()) + ')');
     CodeMirror.Vim.handleKey(Paper.cm, '<Esc>');
     posts.length = 0;
-    ok(press('w', { ctrlKey: true }) && posts.some((m) => m.type === 'menu' && m.command === 'close'), 'normal mode: ^W closes');
+    ok(!press('w', { ctrlKey: true }) && !posts.some((m) => m.command === 'close'), 'normal mode: ^W does not close either');
+    Paper.set('vim', false);
+    posts.length = 0;
+    ok(press('w', { ctrlKey: true }) && posts.some((m) => m.type === 'menu' && m.command === 'close'), 'vim off: ^W closes');
+    Paper.set('vim', true);
     Paper.cm.setValue(text0);
   }
 

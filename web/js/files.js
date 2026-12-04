@@ -49,6 +49,20 @@
     else Host.post({ type: 'quit' });
   });
   V.defineEx('quit', 'q', (cm, p) => unlessDirty(p, () => Host.post({ type: 'quit' })));
+
+  // every window: the host runs one of these page commands in each of them
+  Paper.define('saveIfDirty', () => { if (Paper.isDirty()) save(); });
+  Paper.define('saveIfDirtyAndClose', () => {
+    if (Paper.isDirty()) save({ quit: true });
+    else Host.post({ type: 'quit' });
+  });
+  Paper.define('discardAndClose', () => Host.post({ type: 'quit' }));
+  const every = (command) => () => Host.post({ type: 'everyWindow', command });
+  V.defineEx('wall', 'wa', every('saveIfDirty'));
+  V.defineEx('wqall', 'wqa', every('saveIfDirtyAndClose'));
+  V.defineEx('xall', 'xa', every('saveIfDirtyAndClose'));
+  // :qa asks about unsaved windows (the host's Quit); :qa! drops them
+  V.defineEx('qall', 'qa', (cm, p) => (bang(p) ? every('discardAndClose')() : Host.post({ type: 'command', name: 'quit' })));
   V.defineEx('edit', 'e', (cm, p) => unlessDirty(p, () => Host.post({ type: 'open', path: arg(p) })));
   V.defineEx('new', 'new', () => Host.post({ type: 'new' }));
 

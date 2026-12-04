@@ -84,8 +84,9 @@ lists them all.
   from the palette; `init.js` runs again at every start, so it wins. Change a
   setting from the palette and it stays until the next start.
 - **Explicit maps win.** Without a map, vim keeps some Ctrl keys on Linux:
-  Ctrl+A / F / B in normal mode, and Ctrl+W / U / T / D in insert mode (so
-  Ctrl+W deletes a word there instead of closing the window); with
+  Ctrl+A / F / B / W in normal mode, and Ctrl+W / U / T / D in insert mode
+  (Ctrl+W deletes a word there; it never closes the window while vim is on:
+  use `:q`, or `paper.map('ctrl+w', 'close')`); with
   `paper.map('ctrl+b', …)` the map gets it.
 - **The preview window** keeps the default shortcuts.
 - The file is code run in the editor page, like a plugin you installed
