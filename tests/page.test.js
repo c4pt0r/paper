@@ -515,7 +515,8 @@
   Paper.config.run({ source: "paper.map('mod+k', 'noSuchCommand');" });
   ok(Paper.config.error.includes('unknown command'), 'unknown command reported');
   Paper.config.run({ source: '// one\npaper.map(;' });
-  ok(Paper.config.error.startsWith('init.js:2: '), 'syntax error with its line (' + Paper.config.error + ')');
+  // macOS WebKit hides the line of a syntax error in a file:// page
+  ok(/^init\.js(:2)?: /.test(Paper.config.error) && !Paper.config.error.includes('Script error'), 'syntax error with its message (' + Paper.config.error + ')');
 
   Paper.config.run({ source: '' });
   const ln2 = Paper.settings.lineNumbers;

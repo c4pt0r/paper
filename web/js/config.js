@@ -49,7 +49,9 @@
   // init.js runs as an inline script (synchronous, unlike a src= one), its
   // first line on the script's first line, so error lines are the file's:
   // V8 names the frame "init.js:12" (sourceURL), WebKit "init@<page>:12".
-  // Syntax errors arrive as an 'error' event with the line.
+  // Syntax errors arrive as an 'error' event with the line — except where
+  // WebKit hides it ("Script error.", macOS file:// pages): then compiling
+  // with new Function gives the message, without a line.
   function where(e) {
     const stack = (e && e.stack) || '';
     const m = /init\.js:(\d+):\d+/.exec(stack) || /(?:^|\n)init@[^\n]*?:(\d+):\d+/.exec(stack);
@@ -60,6 +62,10 @@
     const onError = (ev) => {
       box.error = ev.error || new SyntaxError(ev.message);
       box.line = ev.lineno;
+      if (!ev.error) {   // hidden
+        box.line = 0;
+        try { new Function('paper', source); } catch (e) { box.error = e; }   // eslint-disable-line no-new-func
+      }
       ev.preventDefault();
     };
     addEventListener('error', onError);
