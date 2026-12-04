@@ -71,6 +71,9 @@ jobs:
 
           ### macOS
 
+          With Homebrew: `brew install --cask c4pt0r/paper/paper` (the cask follows
+          releases within a day). Or:
+
           1. Download `Paper-*-macOS.dmg`, open it and drag **Paper** onto **Applications**
              (or download the `.zip`, unzip, and move **Paper.app** to `/Applications`).
           2. The app is not notarized: the first time, right-click → **Open** (or run

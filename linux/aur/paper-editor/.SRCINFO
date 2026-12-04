@@ -1,0 +1,22 @@
+pkgbase = paper-editor
+	pkgdesc = A text editor as plain as a blank sheet of paper — vim keys
+	pkgver = 0.2.0
+	pkgrel = 1
+	url = https://github.com/c4pt0r/paper
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = cmake
+	makedepends = ninja
+	makedepends = nlohmann-json
+	depends = gtk4
+	depends = webkitgtk-6.0
+	optdepends = python: bonsai plugin
+	optdepends = fcitx5: ASCII input method in vim normal mode
+	optdepends = ibus: ASCII input method in vim normal mode
+	conflicts = paper-editor-bin
+	options = !debug
+	source = paper-editor-0.2.0.tar.gz::https://github.com/c4pt0r/paper/archive/refs/tags/v0.2.0.tar.gz
+	sha256sums = 6e769d59cf2fd30f44e13e7c9f74c0fe0caffd08071f989b69c399bad04fb61f
+
+pkgname = paper-editor

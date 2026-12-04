@@ -52,7 +52,13 @@ Full API: [docs/CONFIG.md](docs/CONFIG.md).
 
 ## Install
 
-Download from [Releases](https://github.com/c4pt0r/paper/releases):
+macOS, with [Homebrew](https://brew.sh) (the app and the `paper` command):
+
+```sh
+brew install --cask c4pt0r/paper/paper
+```
+
+Or download from [Releases](https://github.com/c4pt0r/paper/releases):
 
 | Platform | File | Install |
 |---|---|---|

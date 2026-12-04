@@ -1,0 +1,24 @@
+# Maintainer: c4pt0r
+# AUR package: the Arch package the release ships (built by CI), repackaged.
+# Kept in the Paper repo (linux/aur/); linux/aur/update.sh bumps it for a release.
+pkgname=paper-editor-bin
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='A text editor as plain as a blank sheet of paper — vim keys (prebuilt)'
+arch=('x86_64')
+url='https://github.com/c4pt0r/paper'
+license=('MIT')
+depends=('gtk4' 'webkitgtk-6.0')
+optdepends=('python: bonsai plugin'
+            'fcitx5: ASCII input method in vim normal mode'
+            'ibus: ASCII input method in vim normal mode')
+provides=('paper-editor')
+conflicts=('paper-editor')
+options=('!debug' '!strip')
+source_x86_64=("$url/releases/download/v$pkgver/paper-editor-$pkgver-1-x86_64.pkg.tar.zst")
+noextract=("paper-editor-$pkgver-1-x86_64.pkg.tar.zst")
+sha256sums_x86_64=('24d62dafd56033b3e115264a60147264a61bc0f9348a657eda0c4d4f881e468b')
+
+package() {
+  bsdtar -xf "$srcdir/paper-editor-$pkgver-1-x86_64.pkg.tar.zst" -C "$pkgdir" --exclude '.*'
+}

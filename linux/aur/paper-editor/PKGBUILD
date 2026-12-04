@@ -1,0 +1,31 @@
+# Maintainer: c4pt0r
+# AUR package, built from the release's source tarball. Kept in the Paper repo
+# (linux/aur/); linux/aur/update.sh bumps it for a release.
+pkgname=paper-editor
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='A text editor as plain as a blank sheet of paper — vim keys'
+arch=('x86_64' 'aarch64')
+url='https://github.com/c4pt0r/paper'
+license=('MIT')
+depends=('gtk4' 'webkitgtk-6.0')
+makedepends=('cmake' 'ninja' 'nlohmann-json')
+optdepends=('python: bonsai plugin'
+            'fcitx5: ASCII input method in vim normal mode'
+            'ibus: ASCII input method in vim normal mode')
+conflicts=('paper-editor-bin')
+options=('!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('6e769d59cf2fd30f44e13e7c9f74c0fe0caffd08071f989b69c399bad04fb61f')
+
+build() {
+  cmake -S "paper-$pkgver/linux" -B build -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr \
+    -DPAPER_VERSION="$pkgver" -DPAPER_BIN_NAME=paper-editor
+  cmake --build build --target paper
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+  install -Dm644 "paper-$pkgver/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
