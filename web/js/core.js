@@ -113,6 +113,20 @@
     const sub = e.subMode === 'linewise' ? ' LINE' : e.subMode === 'blockwise' ? ' BLOCK' : '';
     modeEl.textContent = (e.mode === 'replace' ? 'REPLACE' : e.mode.toUpperCase()) + sub;
   });
+  // An Esc that an input method reports as composing (keyCode 229, e.g. right
+  // after macOS switched input source) is dropped by CodeMirror: with no
+  // composition actually under way, it is still vim's <Esc>.
+  let composing = false;
+  const input = cm.getInputField();
+  input.addEventListener('compositionstart', () => { composing = true; });
+  input.addEventListener('compositionend', () => { composing = false; });
+  input.addEventListener('keydown', (e) => {
+    if (composing || !(e.key === 'Escape' || e.code === 'Escape') || e.keyCode === 27) return;
+    if (!Paper.settings.vim || !cm.state.vim) return;
+    e.preventDefault();
+    e.stopPropagation();
+    CodeMirror.Vim.handleKey(cm, '<Esc>', 'user');
+  }, true);
 
   // ---- request / reply with the host ---------------------------------------------
   // Paper.request('listDir', { path }) -> Promise of the data the host passes to

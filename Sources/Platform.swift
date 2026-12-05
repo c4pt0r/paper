@@ -14,11 +14,15 @@ enum Platform {
         UserDefaults.standard.set(false, forKey: "ApplePressAndHoldEnabled")
     }
 
-    /// The vim mode of the focused editor changed. In normal/visual mode a CJK
-    /// IME would swallow vim keys, so switch to an ASCII layout. We never switch
-    /// back: re-selecting a CJK IME programmatically is unreliable on macOS.
+    /// The vim mode of the focused editor changed. In normal mode a CJK IME
+    /// would swallow vim keys, so switch to an ASCII layout. Only on "normal"
+    /// (leaving insert mode, or the window becoming key): switching the input
+    /// source as visual mode starts, mid key sequence, could eat the Esc that
+    /// follows. Visual mode is entered from normal mode, so it is ASCII already.
+    /// We never switch back: re-selecting a CJK IME programmatically is
+    /// unreliable on macOS.
     static func vimModeChanged(_ mode: String) {
-        if mode != "insert" && mode != "replace" { InputSource.useASCII() }
+        if mode == "normal" { InputSource.useASCII() }
     }
 
     /// Window chrome (title bar buttons, alerts, sheets) follows the theme

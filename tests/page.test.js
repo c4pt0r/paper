@@ -612,6 +612,26 @@
   window.addEventListener('blur', realFocus, true);
 
   // ---- auto save (js/autosave.js): the autosave setting, :update, autocmd events -----
+  // visual mode: an Esc the input method reports as composing (keyCode 229) still leaves it
+  {
+    const V = CodeMirror.Vim, cm = Paper.cm;
+    const text0 = cm.getValue(), vim0 = Paper.settings.vim;
+    Paper.set('vim', true);
+    cm.setValue('hello world'); cm.setCursor(0, 0);
+    V.handleKey(cm, '<Esc>'); V.handleKey(cm, 'v'); V.handleKey(cm, 'l'); V.handleKey(cm, 'l');
+    ok(cm.state.vim.visualMode && cm.getSelection() === 'hel', 'v l l selects');
+    const esc = (o) => cm.getInputField().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true, ...o }));
+    esc({ keyCode: 229 });
+    ok(!cm.state.vim.visualMode && cm.getSelection() === '', 'IME-flagged Esc (229) leaves visual mode');
+    V.handleKey(cm, 'v'); V.handleKey(cm, 'l');
+    cm.getInputField().dispatchEvent(new CompositionEvent('compositionstart'));
+    esc({ keyCode: 229 });
+    ok(cm.state.vim.visualMode, 'during a real composition, Esc is the IME\'s');
+    cm.getInputField().dispatchEvent(new CompositionEvent('compositionend'));
+    V.handleKey(cm, '<Esc>');
+    ok(!cm.state.vim.visualMode, 'plain <Esc> still leaves visual mode');
+    Paper.set('vim', vim0); cm.setValue(text0);
+  }
   {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const V = CodeMirror.Vim;
