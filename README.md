@@ -29,7 +29,8 @@ toolbars, all from ⌘P (2.5× speed):
 - **Export** (File → Export…, `:export png`): an image, a PDF or a single-file
   web page to send to someone — three templates (Simple, Article, Card), black
   on white or white on black, laid out for a phone or a computer. Markdown is
-  rendered, code coloured, local images embedded.
+  rendered, code coloured, local images embedded. With something selected,
+  only that is exported (`:'<,'>export png` too).
 - **AI**: Ask AI (with or without a selection) and your own templates, with
   OpenAI / Claude API / `claude` CLI providers — `~/.paper/ai.json`.
 - **Plugins**: any program that reads stdin and writes stdout, e.g. the

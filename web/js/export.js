@@ -48,11 +48,30 @@
     || /(^|[^*\w])\*\*[^\s*][^*\n]*\*\*/m.test(text)               // bold
     || /\[[^\]\n]+\]\((https?:|mailto:|\.{0,2}\/)[^)\s]*\)|!\[[^\]\n]*\]\([^)\n]+\)/.test(text)));   // links, images
 
-  /** The document as a <main>: rendered Markdown, coloured code, or text. */
-  async function content() {
-    const text = cm.getValue();
+  /** Without the indentation all its lines share: a nested list on its own is a list, not code. */
+  function dedent(text) {
+    const indents = text.split('\n').filter((l) => l.trim()).map((l) => /^[ \t]*/.exec(l)[0]);
+    let common = indents[0] || '';
+    for (const i of indents) while (!i.startsWith(common)) common = common.slice(0, -1);
+    return common ? text.split('\n').map((l) => l.slice(common.length)).join('\n') : text;
+  }
+
+  /** The selected text, or '' (nothing but blanks doesn't count). */
+  function selection() {
+    const text = cm.getSelection();
+    if (!text.trim()) return '';
+    // from the middle of the first line's indentation: take all of it, like the other lines
+    const from = cm.getCursor('from');
+    const before = cm.listSelections().length === 1 ? cm.getLine(from.line).slice(0, from.ch) : '';
+    return dedent(before.trim() ? text : before + text);
+  }
+
+  /** `part` of the document, or all of it, as a <main>: rendered Markdown, coloured code, or text. */
+  async function content(part) {
+    const whole = cm.getValue();
+    const text = part || whole;
     const main = document.createElement('main');
-    if (!isMarkdown(text)) {
+    if (!isMarkdown(whole)) {
       const pre = document.createElement('pre');
       const mode = codeMode();
       pre.className = mode ? 'code' : 'text';
@@ -267,9 +286,9 @@
     return Math.min(max, Math.ceil(height / n) + ROOM);
   }
 
-  /** The export, ready for the host: { format, html, width, scale, pages }. */
-  async function build(opt = options()) {
-    const html = documentFor(await content(), opt);
+  /** The export, ready for the host: { format, html, width, scale, pages }. part: only this text. */
+  async function build(opt = options(), part = '') {
+    const html = documentFor(await content(part), opt);
     if (opt.format === 'html') return { format: 'html', html, width: 0, scale: 1, pages: [] };
     const { width, scale: normal, page, sharp } = SIZES[opt.format][opt.device];
     return withLayout(html, width, (doc) => {
@@ -281,15 +300,22 @@
   }
 
   // ---- commands --------------------------------------------------------------------------
+  // Something selected: that is what is exported, unless the list was switched to
+  // the whole document — for this selection and one export, not from then on.
+  let wholeFor = '';
+  const selectionKey = () => JSON.stringify([Paper.file.path, cm.listSelections()]);
+  const wantsWhole = () => wholeFor === selectionKey();
+
   let busy = false;
-  async function run(format) {
+  async function run(format, part = wantsWhole() ? '' : selection()) {
     if (busy) return Paper.notify('An export is already running');
     busy = true;
+    wholeFor = '';
     try {
       const ext = new RegExp(`\\.${format}$`, 'i').test(Paper.file.name) ? '-export.' : '.';   // not over the source
-      const name = stem() + ext + format;
+      const name = stem() + (part ? '-selection.' : ext) + format;
       Paper.notify('Exporting…');
-      const job = await build({ ...options(), format });
+      const job = await build({ ...options(), format }, part);
       const r = await Paper.request('export', { ...job, name });
       if (r.cancelled) return;
       const first = r.files[0].split('/').pop();
@@ -310,6 +336,11 @@
         ...Object.entries(FORMATS).map(([f, title]) => ({
           title: 'Export as ' + title, current: f === o.format, run: () => { Paper.set('exportFormat', f); run(f); },
         })),
+        ...(selection() ? [{
+          title: 'Content: ' + (wantsWhole() ? 'Whole Document' : 'Selection'),
+          note: 'switch to ' + (wantsWhole() ? 'Selection' : 'Whole Document'),
+          run: () => { wholeFor = wantsWhole() ? '' : selectionKey(); again(); },
+        }] : []),
         { title: 'Template: ' + TEMPLATES[o.template].title + ' …', run: () => Paper.emit('palette', 'exportTemplate') },
         { title: 'Color: ' + THEMES[o.theme], note: 'switch to ' + THEMES[other(o.theme, THEMES)],
           run: () => { Paper.set('exportTheme', other(o.theme, THEMES)); again(); } },
@@ -324,11 +355,19 @@
       title: t.title, current: id === options().template, run: () => { Paper.set('exportTemplate', id); again(); },
     })),
   });
-  // :export — the list; :export html | pdf | png — with the last options
+  // :export — the list; :export html | pdf | png — with the last options.
+  // With a range (:'<,'>export png), those lines; without one, the whole document.
   CodeMirror.Vim.defineEx('export', 'exp', (_cm, p) => {
     const f = Paper.ex.word(p).toLowerCase();
-    if (!f) Paper.command('export');
-    else if (Object.hasOwn(FORMATS, f)) run(f);
+    let range = null;
+    if (p.line !== undefined) {
+      const last = Math.min(p.lineEnd !== undefined ? p.lineEnd : p.line, cm.lastLine());
+      range = [{ line: p.line, ch: 0 }, { line: last, ch: cm.getLine(last).length }];
+    }
+    if (!f) {
+      if (range) cm.setSelection(...range);
+      Paper.command('export');
+    } else if (Object.hasOwn(FORMATS, f)) run(f, range ? dedent(cm.getRange(...range)) : '');
     else Paper.notify(`E474: Invalid argument: ${f} (html, pdf or png)`);
   });
 

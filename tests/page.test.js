@@ -1041,6 +1041,64 @@
     paper.load('<p>x', '/tmp/x/page.html');
     posts.length = 0; Paper.exporter.run('html');
     ok((await until(() => posts.find((p) => p.type === 'export')) || {}).name === 'page-export.html', 'export: never suggests the source file itself');
+
+    // a part: what is selected
+    const V = CodeMirror.Vim, vim0 = Paper.settings.vim;
+    const doc = '# One\n\nfirst **bold** here\n\n- a\n    - deep\n    - er\n\n## Two\n\nlast';
+    const sentBy = async (act) => {
+      posts.length = 0; act();
+      const e = await until(() => posts.find((p) => p.type === 'export'));
+      await new Promise((r) => setTimeout(r, 30));   // the reply: no longer busy
+      return e && { name: e.name, main: parse(e.html).querySelector('main') };
+    };
+    const contentRow = () => rows().find((r) => label(r).startsWith('Content:'));
+    Paper.set('vim', false);
+    paper.load(doc, '/tmp/x/notes.md');
+    Paper.command('export');
+    ok(!contentRow(), 'export part: nothing selected, nothing to choose');
+    key('Escape'); key('Escape');
+    Paper.cm.setSelection({ line: 2, ch: 0 }, { line: 2, ch: 14 });
+    Paper.command('export');
+    ok(contentRow() && label(contentRow()) === 'Content: Selection', 'export part: the selection, when there is one');
+    key('Escape'); key('Escape');
+    let part = await sentBy(() => Paper.exporter.run('html'));
+    ok(part.main.textContent.trim() === 'first bold' && part.main.querySelector('strong'), 'export part: only the selection, rendered (' + part.main.textContent.trim() + ')');
+    ok(part.name === 'notes-selection.html', 'export part: a name of its own');
+    Paper.command('export'); type('content'); key('Enter');
+    ok(!pal.hidden && label(contentRow()) === 'Content: Whole Document', 'export part: switches to the whole document in place');
+    part = await sentBy(() => { type('web page'); key('Enter'); });
+    ok(part.main.querySelectorAll('h1, h2').length === 2 && part.name === 'notes.html', 'export part: the whole document, though something is selected');
+    ok(Paper.cm.getSelection() === 'first **bold**', 'export part: the selection stays');
+    Paper.command('export');
+    ok(label(contentRow()) === 'Content: Selection', 'export part: the next export starts from the selection again');
+    key('Escape'); key('Escape');
+    Paper.cm.setSelection({ line: 5, ch: 4 }, { line: 6, ch: 8 });
+    part = await sentBy(() => Paper.exporter.run('html'));
+    ok(part.main.querySelectorAll('li').length === 2 && !part.main.querySelector('pre'), 'export part: an indented list is still a list');
+    Paper.cm.setSelection({ line: 1, ch: 0 }, { line: 2, ch: 0 });
+    part = await sentBy(() => Paper.exporter.run('html'));
+    ok(part.name === 'notes.html', 'export part: a blank selection does not count');
+    paper.load('# Title\n\njust words\n\nmore', '');
+    Paper.cm.setSelection({ line: 2, ch: 0 }, { line: 2, ch: 10 });
+    part = await sentBy(() => Paper.exporter.run('html'));
+    ok(part.main.className === 'md' && part.name === 'Untitled-selection.html', 'export part: Untitled, markdown going by the whole text');
+    // vim: visual mode, and an ex range
+    Paper.set('vim', true);
+    paper.load(doc, '/tmp/x/notes.md');
+    Paper.cm.focus(); V.handleKey(Paper.cm, '<Esc>');
+    Paper.cm.setCursor(8, 0); V.handleKey(Paper.cm, 'V'); V.handleKey(Paper.cm, 'j'); V.handleKey(Paper.cm, 'j');
+    part = await sentBy(() => Paper.exporter.run('html'));
+    ok(part.main.textContent.replace(/\s+/g, ' ').trim() === 'Two last', 'export part: visual lines');
+    V.handleKey(Paper.cm, '<Esc>');
+    part = await sentBy(() => V.handleEx(Paper.cm, '1,3export html'));
+    ok(part.main.textContent.replace(/\s+/g, ' ').trim() === 'One first bold here' && part.name === 'notes-selection.html', 'export part: :1,3export html');
+    V.handleEx(Paper.cm, '9,11export');
+    ok(!pal.hidden && contentRow() && label(contentRow()) === 'Content: Selection' && Paper.cm.getSelection() === '## Two\n\nlast', 'export part: :9,11export selects and opens the list');
+    key('Escape'); key('Escape');
+    V.handleKey(Paper.cm, '<Esc>');
+    part = await sentBy(() => V.handleEx(Paper.cm, 'export html'));
+    ok(part.name === 'notes.html', 'export part: :export html without a range is the whole document');
+    Paper.set('vim', vim0);
     await new Promise((r) => setTimeout(r, 50));
     for (const [k, v] of saved) Paper.set(k, v);
     paper.load(text0, path0 || '/tmp/x/a.txt');
