@@ -165,11 +165,10 @@ void EditorWindow::save(const std::string& text, const std::optional<fs::path>& 
             std::unique_ptr<Ctx> ctx(static_cast<Ctx*>(d));
             GFile* f = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(src), res, nullptr);
             auto self = ctx->self.lock();
-            if (f && self) {
-                gchar* p = g_file_get_path(f);
-                if (p) self->save(ctx->text, fs::path(p), ctx->thenClose);
-                g_free(p);
-            }
+            gchar* p = f ? g_file_get_path(f) : nullptr;
+            if (self && p) self->save(ctx->text, fs::path(p), ctx->thenClose);
+            else if (self && !self->closing) callJS(self->web, "paper.saveCancelled", {});
+            g_free(p);
             if (f) g_object_unref(f);
         }, ctx);
         g_object_unref(dlg);

@@ -230,7 +230,10 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
             panel.nameFieldStringValue = url?.lastPathComponent ?? "Untitled.txt"
             if let dir = url?.deletingLastPathComponent() ?? folder { panel.directoryURL = dir }
             panel.beginSheetModal(for: window) { [weak self] resp in
-                guard resp == .OK, let u = panel.url else { return }
+                guard resp == .OK, let u = panel.url else {
+                    self?.web.call("paper.saveCancelled")
+                    return
+                }
                 self?.save(text, to: u, thenClose: thenClose)
             }
             return

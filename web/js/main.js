@@ -34,6 +34,8 @@
     setPath: (path) => Paper.setPath(path),
     saved: (path) => Paper.saved(path),
     error: (msg) => { Paper.saveFailed(); Paper.notify(msg); },
+    /** The save dialog was cancelled: nothing was written. */
+    saveCancelled: () => Paper.saveFailed(),
     /** A swap file was found for this window: offer to recover it (js/swap.js). */
     swapFound: (info) => Paper.swapFound(info),
     /** A setting changed in another window. */

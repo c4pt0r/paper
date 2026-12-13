@@ -79,7 +79,7 @@ Page → host: `Host.post({ type, ... })` (WebKit: `window.webkit.messageHandler
 | `ready` | | call `paper.init({ settings, shortcuts, extensions, fonts, keys, native, platform, config })`, then `paper.load` if a file is pending |
 | `dirty` | `dirty` | mark window edited |
 | `mode` | `mode` (vim) | IME hook (switch to ASCII outside insert mode) |
-| `save` | `text, path, quit, saveAs` | resolve path (relative: to the file's folder, else the window's folder; or ask, starting in that folder), write, then `paper.saved(path)` or `paper.error(msg)`; close if `quit` |
+| `save` | `text, path, quit, saveAs` | resolve path (relative: to the file's folder, else the window's folder; or ask, starting in that folder), write, then `paper.saved(path)`, `paper.error(msg)` or, if the dialog was cancelled, `paper.saveCancelled()`; close if `quit` |
 | `quit` | `status`? | close window without asking; `status` (1 for `:cq`) is what `paper --wait` returns for it |
 | `print` | `preview` | print the page (laid out for print media): the system print dialog, or (`preview`) a PDF in the temp folder opened in the default viewer |
 | `everyWindow` | `command` | run that page command in every editor window (`:wa` `:wqa` `:xa` `:qa!`) |
@@ -116,7 +116,7 @@ the primary modifier); `native` — commands the page posts as `menu`;
 `platform` — `mac` / `linux`; `config` — `{ path, source }` of init.js.
 
 Host → editor page (`window.paper`): `init({settings, shortcuts, ...})`, `reloadConfig(config)`,
-`load(text, path)`, `setPath(path)`, `saved(path)`, `error(msg)`,
+`load(text, path)`, `setPath(path)`, `saved(path)`, `saveCancelled()`, `error(msg)`,
 `setting(key, value)`, `command(name)`, `setExtensions(ext)`,
 `pluginResult(id, ok, output)`, `reply(id, ok, data)` (answer to a `listDir` / `listFiles` request), `setFolder(path)` (a folder was opened in this window: show the sidebar), `dirChanged(path)` (a watched directory changed), `swapFound({ swap, path, text, cursor, time, pid, inUse })` (after `load`, when the file has a swap file whose text differs, or another running Paper writes it — `inUse`; at launch, once, an Untitled window for each `untitled-*.swp` a gone process left), `windowFocused()`, `previewReady()`, `previewClosed()`, `focus()`.
 

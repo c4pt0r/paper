@@ -15,7 +15,7 @@
     saving = { text, gen: cm.changeGeneration(true), quiet };
     Host.post({ type: 'save', text, path, quit, saveAs });
   }
-  /** The host could not write (paper.error): nothing is in flight any more. */
+  /** The host did not write (paper.error, or its save dialog was cancelled): nothing is in flight any more. */
   Paper.saveFailed = () => { saving = null; };
 
   const autosaving = () => Paper.settings.autosave === 'focus' || Paper.settings.autosave === 'edit';

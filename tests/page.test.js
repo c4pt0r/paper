@@ -681,6 +681,16 @@
     ok(saves().length === 1, 'FocusLost -> written');
     paper.saved('/tmp/x/auto.txt');
     window.dispatchEvent(new Event('focus'));
+    // Save As… cancelled in the host's dialog: nothing is in flight, auto save goes on
+    Paper.command('saveAs');
+    Paper.cm.replaceRange('C', { line: 0, ch: 0 }, null, '+input');
+    posts.length = 0;
+    if (paper.saveCancelled) paper.saveCancelled();
+    ok(Paper.isDirty(), 'Save As cancelled: still unsaved');
+    window.dispatchEvent(new Event('blur'));
+    ok(saves().length === 1 && !saves()[0].saveAs, 'Save As cancelled: auto save still writes');
+    paper.saved('/tmp/x/auto.txt');
+    window.dispatchEvent(new Event('focus'));
     // :q with auto save on: writes, then closes, instead of E37
     Paper.cm.replaceRange('Q', { line: 0, ch: 0 }, null, '+input');
     posts.length = 0; V.handleEx(Paper.cm, 'q');
