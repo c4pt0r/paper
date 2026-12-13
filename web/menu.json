@@ -21,6 +21,7 @@
       { "title": "Save", "command": "save", "key": "s" },
       { "title": "Save As…", "command": "saveAs", "key": "s", "mods": ["cmd", "shift"] },
       "-",
+      { "title": "Export…", "command": "export" },
       { "title": "Print Preview", "command": "printPreview" },
       { "title": "Print…", "command": "print" }
     ]},

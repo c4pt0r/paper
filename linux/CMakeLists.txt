@@ -18,7 +18,7 @@ pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET gtk4>=4.10 webkitgtk-6.0)
 find_package(nlohmann_json 3 REQUIRED)
 
 add_executable(paper
-  src/core.cpp src/platform.cpp src/web.cpp
+  src/core.cpp src/platform.cpp src/web.cpp src/exporter.cpp
   src/editor_window.cpp src/preview_window.cpp src/app.cpp src/main.cpp)
 target_compile_definitions(paper PRIVATE PAPER_VERSION="${PAPER_VERSION}")
 target_compile_options(paper PRIVATE -Wall -Wno-missing-field-initializers)

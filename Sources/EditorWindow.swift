@@ -1,4 +1,5 @@
 import Cocoa
+import UniformTypeIdentifiers
 import WebKit
 
 /// One editor window: a web view running web/index.html, plus the file it
@@ -92,6 +93,32 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
         printPreviewURL = nil
         if success { NSWorkspace.shared.open(pdf) }
         else { web.call("paper.error", "Print preview failed") }
+    }
+
+    // MARK: export
+
+    /// Ask where to save, then write the files (Exporter.swift).
+    private func export(_ m: PageMessage) {
+        let id = m.body["id"] as? Int ?? 0
+        guard let job = Exporter.Job(m.body) else { return web.call("paper.reply", id, false, "bad export request") }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = m.string("name")
+        panel.allowedContentTypes = [job.format == "html" ? .html : job.format == "pdf" ? .pdf : .png]
+        if let dir = url?.deletingLastPathComponent() ?? folder { panel.directoryURL = dir }
+        panel.beginSheetModal(for: window) { [weak self] resp in
+            guard resp == .OK, let target = panel.url else {
+                self?.web.call("paper.reply", id, true, ["cancelled": true])
+                return
+            }
+            Task { @MainActor in
+                do {
+                    let files = try await Exporter.write(job, to: target)
+                    self?.web.call("paper.reply", id, true, ["files": files.map(\.path)])
+                } catch {
+                    self?.web.call("paper.reply", id, false, error.localizedDescription)
+                }
+            }
+        }
     }
 
     /// A setting changed in another window.
@@ -302,6 +329,21 @@ final class EditorWindow: NSObject, NSWindowDelegate, WKScriptMessageHandler {
             w?.offerSwap(swap, data, inUse: Swap.ownerRunning(data))
         case "print":   // js/print.js has laid the document out for print media
             print(preview: m.bool("preview"))
+        case "export":   // js/export.js has made the document and its pages
+            export(m)
+        case "imageData":
+            let id = m.body["id"] as? Int ?? 0, path = m.string("path")
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let r = Result { try Exporter.imageDataURL(path) }
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        switch r {
+                        case .success(let url): self?.web.call("paper.reply", id, true, ["url": url])
+                        case .failure(let e): self?.web.call("paper.reply", id, false, e.localizedDescription)
+                        }
+                    }
+                }
+            }
         case "everyWindow":   // :wa :wqa :xa :qa!: a page command in each editor window
             let name = m.string("command")
             for e in app?.editors ?? [] { e.command(name) }

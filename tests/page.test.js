@@ -16,6 +16,10 @@
       { swap: '/h/swap/untitled-1.swp', path: '', time: Date.now() - 3 * 86400000, pid: 12, inUse: false, mine: false, lines: 1 },
       { swap: '/h/swap/%tmp%x%b.txt.swp', path: '/tmp/x/b.txt', time: Date.now(), pid: 13, inUse: true, mine: false, lines: 2 },
     ] }));
+    if (m.type === 'imageData') setTimeout(() => (m.path.endsWith('/ok.png')
+      ? paper.reply(m.id, true, { url: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' })
+      : paper.reply(m.id, false, 'no such image')));
+    if (m.type === 'export') setTimeout(() => paper.reply(m.id, true, window.__cancelExport ? { cancelled: true } : { files: ['/tmp/x/out.' + m.format] }));
     if (m.type === 'listFiles') setTimeout(() => paper.reply(m.id, true, { root: m.root, files: ['README.md', 'src/lib.rs', 'src/main.rs'], truncated: false }));
     if (m.type === 'fileOp') setTimeout(() => {
       const split = (p) => [p.slice(0, p.lastIndexOf('/')), p.slice(p.lastIndexOf('/') + 1)];
@@ -884,6 +888,161 @@
     CodeMirror.Vim.handleEx(Paper.cm, 'ha'); await tick(); await tick();
     ok(posts.some((m) => m.type === 'print' && m.preview === false), ':hardcopy prints');
     Paper.set('syntax', syn0);
+    paper.load(text0, path0 || '/tmp/x/a.txt');
+  }
+
+  // ---- export (js/export.js) -----------------------------------------------------------
+  if (!Paper.exporter) ok(false, 'Paper.exporter exists');
+  else {
+    const X = Paper.exporter;
+    const text0 = Paper.cm.getValue(), path0 = Paper.file.path;
+    const saved = ['exportFormat', 'exportTemplate', 'exportTheme', 'exportDevice'].map((k) => [k, Paper.settings[k]]);
+    const parse = (h) => new DOMParser().parseFromString(h, 'text/html');
+    const until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 20)); return f(); };
+    const base = { format: 'html', template: 'simple', theme: 'light', device: 'mobile' };
+
+    // content
+    paper.load('# Title\n\nSome *text* <script>bad()</script>\n\n![a](ok.png) ![gone](no.png)\n\n[web](https://e.com) [local](other.md)', '/tmp/x/notes.md');
+    let job = await X.build(base);
+    let d = parse(job.html);
+    ok(job.html.startsWith('<!DOCTYPE html>') && d.title === 'notes' && !!d.querySelector('meta[name=viewport]'), 'export: a whole document with a title and viewport');
+    ok(d.querySelector('h1') && d.querySelector('em') && !d.querySelector('script'), 'export: markdown rendered and sanitized');
+    ok([...d.images].length === 1 && d.images[0].src.startsWith('data:'), 'export: local images are embedded, missing ones dropped');
+    ok(d.body.textContent.includes('gone'), 'export: a missing image leaves its description');
+    ok(!/file:\/\/|\/tmp\/x/.test(job.html), 'export: no local paths leak');
+    ok([...d.querySelectorAll('a[href]')].length === 1, 'export: only web links stay links');
+    const t0 = performance.now();
+    d = parse((await X.build({ ...base, format: 'png' })).html);
+    ok(d.images.length === 1 && d.images[0].style.width === '1px' && performance.now() - t0 < 4000,
+       'export: an image is measured as soon as it has loaded (' + Math.round(performance.now() - t0) + ' ms)');
+    paper.load('const x = "<b>";', '/tmp/x/code.js');
+    d = parse((await X.build(base)).html);
+    ok(d.querySelector('pre.code .cm-keyword') && d.querySelector('pre').textContent === 'const x = "<b>";', 'export: code, coloured');
+    paper.load('床前明月光\n  # not a title', '/tmp/x/poem.txt');
+    d = parse((await X.build(base)).html);
+    ok(d.querySelector('pre.text') && d.querySelector('pre').textContent === '床前明月光\n  # not a title', 'export: plain text as is');
+
+    // options
+    for (const t of Object.keys(X.templates)) for (const theme of ['light', 'dark']) for (const device of ['mobile', 'desktop']) {
+      const r = parse((await X.build({ format: 'html', template: t, theme, device })).html).documentElement.dataset;
+      ok(r.template === t && r.theme === theme && r.device === device, `export: ${t} / ${theme} / ${device}`);
+    }
+    const m = await X.build({ ...base, format: 'png' }), w = await X.build({ ...base, format: 'png', device: 'desktop' });
+    ok(m.width === 390 && w.width === 800 && m.scale === 3 && w.scale === 2, 'export: phone and computer widths');
+    ok(m.pages.length === 1 && m.pages[0].y === 0 && m.pages[0].h > 50 && m.pages[0].h < 400, 'export: a short image is as tall as its text (' + m.pages[0].h + ')');
+
+    // an Untitled document has no extension to go by: its text tells
+    const kind = async (text, path = '') => { paper.load(text, path); return parse((await X.build(base)).html).querySelector('main').className || 'text'; };
+    for (const t of ['# 事物的次序\n\n*我们把原因放在结果之前*', 'a\n\n## b', 'see [this](https://e.com)', 'some **bold** text', '```\nx\n```', '| a | b |\n|---|---|\n| 1 | 2 |'])
+      ok(await kind(t) === 'md', 'export: Untitled, rendered as markdown: ' + JSON.stringify(t.slice(0, 20)));
+    for (const t of ['床前明月光\n疑是地上霜', '- milk\n- eggs', '2 * 3 * 4 = 24', '#!/bin/sh\n# a comment\necho hi', 'a[0](x) ** 2'])
+      ok(await kind(t) === 'text', 'export: Untitled, left as text: ' + JSON.stringify(t.slice(0, 20)));
+    ok(await kind('# a\n\n**b**', '/tmp/x/a.txt') === 'text', 'export: a .txt file stays text');
+
+    // long images: one if it can be, else of about the same height
+    const article = (n) => Array.from({ length: n }, (_, i) => `第 ${i} 段。` + '一九四七年的冬天，我在一所市立图书馆任职。'.repeat(i % 4 + 1)).join('\n\n');
+    for (const [n, device] of [[130, 'mobile'], [260, 'mobile'], [330, 'mobile'], [420, 'mobile'], [700, 'mobile'], [700, 'desktop']]) {
+      paper.load(article(n), '/tmp/x/post.md');
+      job = await X.build({ ...base, format: 'png', device });
+      const hs = job.pages.map((q) => q.h), total = hs.reduce((x, y) => x + y, 0);
+      ok(Math.max(...hs) * job.scale <= 30000 && hs.length <= Math.ceil(total / 15000) + 1 && (total > 15000 || hs.length === 1),
+         `export: ${device} image of ${total} px: ${hs.length} file(s), x${job.scale}`);
+      ok(Math.min(...hs) >= Math.max(...hs) * 0.7, `export: … of about the same height (${hs})`);
+    }
+
+    // pages: nothing is cut, nothing is lost
+    const body = Array.from({ length: 60 }, (_, i) => `## Head ${i}\n\nParagraph **${i}** ` + '一段比较长的中文文字，with some English. '.repeat(i % 7 + 1) +
+      `\n\n- item \`a${i}\`\n- item b\n\n| a | b |\n|---|---|\n| ${i} | x |\n\n\`\`\`\ncode ${i}\nmore\n\`\`\``).join('\n\n');
+    const squash = (t) => t.replace(/\s+/g, '');
+    for (const [name, text, opt] of [
+      ['markdown', body, { format: 'pdf' }], ['markdown', body, { format: 'pdf', device: 'desktop', template: 'article' }],
+      ['one paragraph', '很长的一段 **bold** `code` text. '.repeat(900), { format: 'pdf', template: 'card' }],
+      ['plain text', Array.from({ length: 700 }, (_, i) => 'line ' + i).join('\n'), { format: 'pdf', ext: 'txt' }],
+      ['long image', Array.from({ length: 700 }, (_, i) => 'line ' + i).join('\n'), { format: 'png', ext: 'txt' }],
+    ]) {
+      paper.load(text, '/tmp/x/long.' + (opt.ext || 'md'));
+      const o = { ...base, ...opt };
+      const whole = parse((await X.build({ ...o, format: 'html' })).html).querySelector('main').textContent;
+      job = await X.build(o);
+      const tag = `export ${o.format} ${name} (${o.template}, ${o.device})`;
+      ok(job.pages.length > 1 && job.pages.every((p, i) => i === 0 || p.y === job.pages[i - 1].y + job.pages[i - 1].h), `${tag}: ${job.pages.length} pages, end to end`);
+      ok(squash(parse(job.html).querySelector('main').textContent) === squash(whole), `${tag}: all the text`);
+      // lay the result out again and look for text across a page edge
+      const f = document.createElement('iframe');
+      f.style.cssText = `position:fixed;left:-9999px;border:0;width:${job.width}px;height:800px`;
+      document.body.appendChild(f);
+      f.contentDocument.open(); f.contentDocument.write(job.html); f.contentDocument.close();
+      const fd = f.contentDocument, tw = fd.createTreeWalker(fd.querySelector('main'), NodeFilter.SHOW_TEXT);
+      const edges = job.pages.slice(1).map((p) => p.y);
+      let cut = 0, late = 0;
+      for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+        const r = fd.createRange(); r.selectNodeContents(n);
+        for (const q of r.getClientRects()) {
+          if (!q.width) continue;
+          if (edges.some((y) => q.top < y - 1 && q.bottom > y + 1)) cut++;
+          if (q.bottom > job.pages.at(-1).y + job.pages.at(-1).h) late++;
+        }
+      }
+      ok(cut === 0 && late === 0, `${tag}: no line is cut (${cut}) or past the end (${late})`);
+      const orphans = [...fd.querySelectorAll('h2')].filter((h) => {
+        const next = h.nextElementSibling; const pg = (e) => Math.floor(e.getBoundingClientRect().top / job.pages[0].h);
+        return next && (next.classList.contains('gap') || pg(next) !== pg(h));
+      });
+      ok(orphans.length === 0, `${tag}: no heading left at the foot of a page (${orphans.length})`);
+      const heads = [...fd.querySelectorAll('thead tr')].filter((h) => {
+        const row = h.closest('table').querySelector('tbody tr');
+        return Math.floor(row.getBoundingClientRect().top / job.pages[0].h) !== Math.floor(h.getBoundingClientRect().top / job.pages[0].h)
+          || row.querySelector('.gap');
+      });
+      ok(heads.length === 0, `${tag}: no table head without a row (${heads.length})`);
+      if (name === 'plain text' || name === 'long image') {
+        const after = [...fd.querySelectorAll('.gap')].map((g) => g.nextSibling.textContent.slice(0, 5));
+        ok(after.length === job.pages.length - 1 && after.every((t) => t === 'line '), `${tag}: a page starts with a whole line (${[...new Set(after)].join('|')})`);
+      }
+      f.remove();
+    }
+
+    // however the text ends, the foot of the page (a card's border) is on the last page
+    let over = 0;
+    for (let i = 14; i < 40; i++) {
+      paper.load(Array.from({ length: i }, (_, k) => 'line ' + k).join('\n'), '/tmp/x/card.txt');
+      job = await X.build({ ...base, format: 'pdf', template: 'card' });
+      const f = document.createElement('iframe');
+      f.style.cssText = `position:fixed;left:-9999px;border:0;width:${job.width}px;height:800px`;
+      document.body.appendChild(f);
+      f.contentDocument.open(); f.contentDocument.write(job.html); f.contentDocument.close();
+      if (f.contentDocument.querySelector('.page').getBoundingClientRect().bottom > job.pages.at(-1).y + job.pages.at(-1).h) over++;
+      f.remove();
+    }
+    ok(over === 0, `export: the end of a card is never cut off (${over} of 26 lengths)`);
+
+    // the palette: options stay in the list, Enter exports with the last ones
+    paper.load('# Hi', '/tmp/x/notes.md');
+    for (const [k, v] of saved) Paper.set(k, v);
+    Paper.command('export');
+    ok(!pal.hidden && label(pal.querySelector('.row.sel')) === 'Export as Image (PNG)', 'export: opens on the last format, an image at first');
+    type('color'); key('Enter');
+    ok(!pal.hidden && Paper.settings.exportTheme === 'dark' && rows().some((r) => label(r).includes('Black')), 'export: black / white switches in place');
+    type('layout'); key('Enter');
+    ok(Paper.settings.exportDevice === 'desktop', 'export: phone / computer switches in place');
+    type('template'); key('Enter');
+    ok(!pal.hidden && rows().length === Object.keys(X.templates).length, 'export: the list of templates');
+    type('article'); key('Enter');
+    ok(!pal.hidden && Paper.settings.exportTemplate === 'article' && label(rows()[0]).startsWith('Export as'), 'export: back to the options after choosing one');
+    posts.length = 0;
+    type('pdf'); key('Enter');
+    const sent = await until(() => posts.find((p) => p.type === 'export'));
+    ok(pal.hidden && sent && sent.format === 'pdf' && sent.name === 'notes.pdf' && sent.width === 794 && sent.html.includes('data-template="article"'), 'export: sent to the host');
+    ok(Paper.settings.exportFormat === 'pdf', 'export: the format is remembered');
+    ok(await until(() => document.body.textContent.includes('Exported "out.pdf"')), 'export: says where it went');
+    posts.length = 0;
+    CodeMirror.Vim.handleEx(Paper.cm, 'export html');
+    ok((await until(() => posts.find((p) => p.type === 'export')) || {}).format === 'html', ':export html');
+    paper.load('<p>x', '/tmp/x/page.html');
+    posts.length = 0; Paper.exporter.run('html');
+    ok((await until(() => posts.find((p) => p.type === 'export')) || {}).name === 'page-export.html', 'export: never suggests the source file itself');
+    await new Promise((r) => setTimeout(r, 50));
+    for (const [k, v] of saved) Paper.set(k, v);
     paper.load(text0, path0 || '/tmp/x/a.txt');
   }
 

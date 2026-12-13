@@ -20,6 +20,8 @@ web/                         portable — identical on every host
   js/swap.js                 swap files: unsaved text to the host, recovery prompt, 'swapfile'
   js/autosave.js             vim-style events (FocusLost, InsertLeave, TextChanged, ...), 'autosave'
   js/print.js                the document laid out for paper (#print), Print… / Print Preview
+  js/export-templates.js     the looks of an exported document (CSS text; a new template is one entry)
+  js/export.js               Export…: self-contained HTML, and where the pages of a PDF / image end
   js/view.js                 font size, line numbers, syntax, theme
   js/search.js               ⌘F / n / N + match counter
   js/preview-pane.js         markdown preview (split / window)
@@ -36,6 +38,7 @@ Sources/                     macOS shell (Swift, AppKit, WebKit)
   Web.swift                  web view + window plumbing, NavGuard, PageMessage
   EditorWindow.swift         one editor window; handles page messages
   PreviewWindow.swift        preview window
+  Exporter.swift             export: renders the page's HTML out of sight, writes PDF / PNG
   AppDelegate.swift          lifecycle, menus from menu.json, settings fan-out
 linux/                       Linux shell (C++, GTK 4, WebKitGTK 6.0) — same structure
   src/core.cpp               Files, FileOps, Settings, MenuSpec, Plugins, AIConfig, Workspace (std + GLib)
@@ -43,6 +46,7 @@ linux/                       Linux shell (C++, GTK 4, WebKitGTK 6.0) — same st
   src/web.cpp                web view, navigation guard, context menu, callJS
   src/editor_window.cpp      one editor window; handles page messages
   src/preview_window.cpp     preview window
+  src/exporter.cpp           export: renders the page's HTML out of sight, writes PDF / PNG
   src/app.cpp                lifecycle, F10 menu from menu.json, settings fan-out
   src/main.cpp               GtkApplication: single instance over D-Bus, `paper file` forwards
   keys.js                    menu.json shortcuts, matched inside the page (see below)
@@ -82,6 +86,8 @@ Page → host: `Host.post({ type, ... })` (WebKit: `window.webkit.messageHandler
 | `save` | `text, path, quit, saveAs` | resolve path (relative: to the file's folder, else the window's folder; or ask, starting in that folder), write, then `paper.saved(path)`, `paper.error(msg)` or, if the dialog was cancelled, `paper.saveCancelled()`; close if `quit` |
 | `quit` | `status`? | close window without asking; `status` (1 for `:cq`) is what `paper --wait` returns for it |
 | `print` | `preview` | print the page (laid out for print media): the system print dialog, or (`preview`) a PDF in the temp folder opened in the default viewer |
+| `export` | `id, format, name, html, width, scale, pages` | ask where to save (suggest `name`), then write `html` as is (`html`), or lay it out `width` CSS px wide in a web view of its own (no scripts, no bridge, no navigation) and capture `pages` (`[{ y, h }]`, CSS px): one PDF at 0.75 pt per px (`pdf`), or an image each at `scale` pixels per px (`png`; several are numbered `name-1.png` …, never over existing files). `paper.reply(id, true, { files })`, `{ cancelled: true }`, or an error |
+| `imageData` | `id, path` | a local image to embed in an export: `paper.reply(id, true, { url })`, a `data:` URL; image files only |
 | `everyWindow` | `command` | run that page command in every editor window (`:wa` `:wqa` `:xa` `:qa!`) |
 | `open` | `path` ('' = reload) | read file, `paper.load(text, path)` |
 | `new` | | new editor window, on this window's folder if it has one (also the `new` menu command) |

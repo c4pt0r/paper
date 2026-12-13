@@ -63,7 +63,7 @@
     await prepare();
     Host.post({ type: 'print', preview });
   };
-  Paper.print = { prepare, root };
+  Paper.print = { prepare, root, isMarkdown, highlight };
   Paper.define('print', { title: 'Print…', group: 'File', order: 10, run: print(false) });
   Paper.define('printPreview', { title: 'Print Preview', group: 'File', order: 11, run: print(true) });
   // :hardcopy, vim's own print command

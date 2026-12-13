@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "exporter.hpp"
 #include "platform.hpp"
 
 static std::string str(const json& m, const char* k) {
@@ -248,6 +249,14 @@ void EditorWindow::message(const json& m) {
         if (w) w->offerSwap(swap, *data, Swap::ownerRunning(*data));
     } else if (type == "print") {   // js/print.js has laid the document out for print media
         print(flag(m, "preview"));
+    } else if (type == "export") {   // js/export.js has made the document and its pages
+        exportDocument(m);
+    } else if (type == "imageData") {
+        try {
+            callJS(web, "paper.reply", {num(m, "id"), true, {{"url", Exporter::imageDataURL(str(m, "path"))}}});
+        } catch (const std::exception& e) {
+            callJS(web, "paper.reply", {num(m, "id"), false, std::string(e.what())});
+        }
     } else if (type == "everyWindow") {   // :wa :wqa :xa :qa!: a page command in each editor window
         auto all = app.editors;   // a copy: windows may close meanwhile
         for (auto& e : all) e->command(str(m, "command"));
@@ -473,6 +482,39 @@ void EditorWindow::print(bool preview) {
         delete job;
         g_object_unref(op);
     }
+}
+
+// ---- export ---------------------------------------------------------------------
+
+/// Ask where to save, then write the files (exporter.cpp).
+void EditorWindow::exportDocument(const json& m) {
+    int id = num(m, "id");
+    auto job = Exporter::Job::from(m);
+    if (!job) return callJS(web, "paper.reply", {id, false, "bad export request"});
+    GtkFileDialog* dlg = gtk_file_dialog_new();
+    gtk_file_dialog_set_initial_name(dlg, str(m, "name").c_str());
+    if (url || folder) {
+        GFile* dir = g_file_new_for_path((url ? url->parent_path() : *folder).c_str());
+        gtk_file_dialog_set_initial_folder(dlg, dir);
+        g_object_unref(dir);
+    }
+    struct Ctx { std::weak_ptr<EditorWindow> self; int id; Exporter::Job job; };
+    gtk_file_dialog_save(dlg, window, nullptr, [](GObject* src, GAsyncResult* res, gpointer d) {
+        std::unique_ptr<Ctx> ctx(static_cast<Ctx*>(d));
+        GFile* f = gtk_file_dialog_save_finish(GTK_FILE_DIALOG(src), res, nullptr);
+        gchar* p = f ? g_file_get_path(f) : nullptr;
+        auto reply = [weak = ctx->self, id = ctx->id](bool ok, const json& data) {
+            auto self = weak.lock();
+            if (self && !self->closing) callJS(self->web, "paper.reply", {id, ok, data});
+        };
+        if (!p) reply(true, {{"cancelled", true}});
+        else Exporter::write(ctx->job, fs::path(p), [reply](const Exporter::Result& r) {
+            if (r.error.empty()) reply(true, {{"files", r.files}}); else reply(false, r.error);
+        });
+        g_free(p);
+        if (f) g_object_unref(f);
+    }, new Ctx{weak_from_this(), id, *job});
+    g_object_unref(dlg);
 }
 
 // ---- window ---------------------------------------------------------------------

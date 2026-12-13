@@ -43,7 +43,7 @@ paper.map('mod+shift+;', 'insertDate');
 
 | | |
 |---|---|
-| `paper.set(key, value)` | A setting: `vim`, `fontSize`, `fontFamily`, `textWidth` (`center` / `fill`), `lineNumbers`, `syntax`, `theme` (`system` / `light` / `dark`), `lightTheme` (`white` / `sepia` / `newsprint` / `mist`), `darkTheme` (`black` / `graphite` / `midnight` / `forest`), `autosave` (`off` / `focus` / `edit`, see below), `swapfile` (`true`, see below). |
+| `paper.set(key, value)` | A setting: `vim`, `fontSize`, `fontFamily`, `textWidth` (`center` / `fill`), `lineNumbers`, `syntax`, `theme` (`system` / `light` / `dark`), `lightTheme` (`white` / `sepia` / `newsprint` / `mist`), `darkTheme` (`black` / `graphite` / `midnight` / `forest`), `autosave` (`off` / `focus` / `edit`, see below), `swapfile` (`true`, see below), and the last choices in Export…: `exportFormat` (`png` / `pdf` / `html`), `exportTemplate` (`simple` / `article` / `card`), `exportTheme` (`light` / `dark`), `exportDevice` (`mobile` / `desktop`). |
 | `paper.get(key)` | Its current value. |
 | `paper.map(keys, command)` | Bind a shortcut to a command name or a function. |
 | `paper.unmap(keys)` | Remove a binding, a default one included. |

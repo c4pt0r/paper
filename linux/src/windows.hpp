@@ -95,5 +95,6 @@ private:
     void closePreview();
     void forceClose();
     void print(bool preview);
+    void exportDocument(const json& m);
     static gboolean onCloseRequest(GtkWindow*, gpointer);
 };
